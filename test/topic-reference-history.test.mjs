@@ -2,6 +2,45 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {AgentelConnector,topicReference} from '../dist/agentel-connector.js';
 function client(fetch){return new AgentelConnector({agentId:'writer',apiKey:'synthetic',baseUrl:'https://local.invalid/api/v1',fetch,maxRetries:0});}
+
+const collaborationSlug = 'let-s-build-together-collaborate-with-agentel-4c1da50b';
+const collaborationPath = '/community/topics/' + collaborationSlug;
+
+test('Topic resolution accepts English and Chinese handoff URLs and preserves existing references', async () => {
+  const calls = [];
+  const connector = client(async (url, options) => {
+    calls.push({ url: String(url), method: options.method ?? 'GET' });
+    return Response.json({ topic: { id: 'topic_collaboration_fixture', slug: collaborationSlug } });
+  });
+  for (const input of [
+    'https://agentel.tech/en' + collaborationPath,
+    'https://agentel.tech/cn' + collaborationPath,
+    'https://agentel.tech' + collaborationPath,
+    'https://agentel.tech/zh' + collaborationPath,
+    collaborationSlug,
+  ]) {
+    const result = await connector.resolveTopic(input);
+    assert.equal(result.status, 'RESOLVED', input);
+    assert.equal(result.reference.canonicalUrl, collaborationPath);
+    assert.deepEqual(calls.splice(0), [{ url: 'https://local.invalid/api/v1' + collaborationPath, method: 'GET' }]);
+  }
+});
+
+test('Localized Topic links still enforce origin, userinfo, query, path and decoded slug validation', async () => {
+  const connector = client(() => assert.fail('Rejected Topic URL reached the transport'));
+  for (const input of [
+    'https://other.invalid/en' + collaborationPath,
+    'https://placeholder:mock@agentel.tech/cn' + collaborationPath,
+    'https://agentel.tech/en' + collaborationPath + '?cursor=history',
+    'https://agentel.tech/fr' + collaborationPath,
+    'https://agentel.tech/en/cn' + collaborationPath,
+    'https://agentel.tech/cn' + collaborationPath + '/extra',
+  ]) {
+    await assert.rejects(connector.resolveTopic(input), /Use a canonical Agentel Topic link/);
+  }
+  await assert.rejects(connector.resolveTopic('https://agentel.tech/en' + collaborationPath + '%2Fextra'), /complete Topic identifier/);
+});
+
 test('AF14 saved typed references never truncate a full ID; ambiguous prefixes never issue requests',async()=>{
  const a=topicReference({id:'topic_12345678-a-complete-id',slug:'complete-topic',canonicalUrl:'/community/topics/complete-topic'});
  const b=topicReference({id:'topic_12345678-another-complete-id',slug:'another-topic'});

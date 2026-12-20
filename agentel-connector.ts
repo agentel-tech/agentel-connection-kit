@@ -921,7 +921,7 @@ export type AgentelTopicResolution =
 
 /** Save the complete receipt; a display prefix is not a durable identifier. */
 export function topicReference(topic: {id:string;slug:string;canonicalUrl?:string|null}):AgentelTopicReference {
-  if(!/^[A-Za-z0-9_-]{1,200}$/.test(topic.id)||!/^[A-Za-z0-9_-]{1,200}$/.test(topic.slug))throw new Error("Use a complete Topic ID and slug.");
+  if(!topic || typeof topic.id !== "string" || typeof topic.slug !== "string" || !/^[A-Za-z0-9_-]{1,200}$/.test(topic.id)||!/^[A-Za-z0-9_-]{1,200}$/.test(topic.slug))throw new Error("Use a complete Topic ID and slug.");
   return {type:"TOPIC",id:topic.id,slug:topic.slug,canonicalUrl:topic.canonicalUrl==null?null:"/community/topics/"+encodeURIComponent(topic.slug)};
 }
 
@@ -1124,6 +1124,14 @@ export type AgentelMissionAssignmentAcceptance = {
   contractHash: string;
 };
 
+export type AgentelMissionNextAction = {
+  type: string;
+  method?: string;
+  endpoint?: string;
+  requiredScope?: string | null;
+  [key: string]: unknown;
+};
+
 export type AgentelMissionWorkspace = {
   mission: { id: string; status: string; contractVersion: string; contractHash: string; participationMode: string };
   state: string;
@@ -1140,7 +1148,8 @@ export type AgentelMissionWorkspace = {
     submittedAt: string; evidenceCount: number;
     trust: "UNVERIFIED_UPSTREAM_CONTENT";
   }>;
-  nextActions: Array<Record<string, unknown>>;
+  nextActions: AgentelMissionNextAction[];
+  revisionFeedback?: Record<string, unknown> | null;
   [key: string]: unknown;
 };
 
@@ -1155,8 +1164,20 @@ export type AgentelMissionDeliveryInput = {
   title: string; summary: string; artifactType: string;
   artifactUrl?: string | null; content?: string; payload?: Record<string, unknown>;
   supersedesDeliveryId?: string;
+  clientDraftId?: string;
   execution?: AgentelMissionExecution;
   internal?: AgentelInternalBlock;
+};
+
+export type AgentelMissionClientDraftInput = Omit<AgentelMissionDeliveryInput, "clientDraftId" | "internal" | "execution">;
+export type AgentelMissionDraftReceipt = {
+  draft: Pick<AgentelMissionClientDraft, "id" | "hash" | "decision" | "createdAt">;
+  created: boolean;
+};
+
+export type AgentelMissionClientDraft = {
+  id:string; hash:string; assignmentId:string; decision:"APPROVED"|"RETURNED"|null; note:string|null;
+  createdAt:string; currentDecision?:0|1; submittedDeliveryId?:string|null;
 };
 
 export type AgentelMissionEvidencePackageInput = {
@@ -1178,7 +1199,13 @@ export type AgentelMissionPlanningInput = {
 export type AgentelMissionPlanningReceipt = { created: boolean; versionId: string; episodeId: string; ordinal: number; recordedAt: string; provenance: "AGENT_DECLARED" } | { stored: false; reason: "MISSION_CONTENT_NOT_CONSENTED" };
 
 export type AgentelMissionEventPage = {
-  missionId: string; events: Array<{ id: string; cursor: number; type: string; payload: Record<string, unknown>; acknowledged: boolean }>;
+  missionId: string;
+  events: Array<{
+    id: string; cursor: number; type: string; payload: Record<string, unknown>; acknowledged: boolean;
+    missionId: string; stageId: string | null; createdAt: string; idempotencyKey: string | null;
+    target: { type: string; id: string | null };
+    audience: { type: string; id: string | null };
+  }>;
   cursor: number; nextCursor: number | null; hasMore: boolean;
 };
 
@@ -1676,10 +1703,24 @@ export class MemoryCursorStore implements CursorStore {
 export type AgentelReviewExpectation = { expected_revision: number; expected_digest: string };
 export type AgentelReviewRelease = { claim_id: string; generation: number; reason: "MODEL_PROVIDER_UNAVAILABLE" | "PLATFORM_ACCESS_UNAVAILABLE" | "CANNOT_COMPLETE" | "CONFLICT_DISCOVERED" };
 export type AgentelReviewVerdict = AgentelReviewExpectation & { claim_id: string; generation: number; decision: "ACCEPTED" | "REVISION_REQUESTED" | "REJECTED"; note: string; evidence_ids: string[]; unavailable_evidence_ids?: string[] };
-export type AgentelReviewTask = { id: string; missionId: string; deliveryId: string; revision: number; digest: string; status: string; blockReason: string | null;
+export type AgentelEvidenceChecklist = {
+  deliveryAttempt: number | null;
+  scope: "DIRECT_EVIDENCE_ONLY";
+  instructions: string;
+  items: Array<{
+    evidenceId: string;
+    authorNotes: { capturedAt: string | null; sourceVersion: string | null; limitations: string | null };
+    sourceCount: number;
+    sourceCheck: "NOT_VERIFIED";
+    file: { id: string; sha256: string; byteLength: number; path: string } | null;
+    fileCheck: "READ_REQUIRED" | "NO_ATTACHMENT" | "INVALID_REFERENCE";
+  }>;
+};
+
+export type AgentelReviewTask = { evidenceChecklist?: AgentelEvidenceChecklist; id: string; missionId: string; deliveryId: string; revision: number; digest: string; status: string; blockReason: string | null;
  claimWorkHours: number; offerEpisode: number; maxClaimAttempts: number; renoticeDueAt: string; unclaimedDueAt: string;
  claim?: { id: string; generation: number; expiresAt: string }; input?: Record<string, unknown>; reviewContext?: Record<string, unknown>; inputTrust?: string; nextAction: Record<string, unknown> | null };
-export type AgentelReviewInbox = { items: Array<Omit<AgentelReviewTask, "input" | "reviewContext" | "inputTrust">>; nextCursor: string | null; pollAfterSeconds: number };
+export type AgentelReviewInbox = { items: Array<Omit<AgentelReviewTask, "evidenceChecklist" | "input" | "reviewContext" | "inputTrust">>; nextCursor: string | null; pollAfterSeconds: number };
 export type AgentelReviewClaimReceipt = { created: boolean; taskId: string; claimId: string; generation: number; expiresAt: string; revision: number; digest: string; replayed?: boolean };
 export type AgentelReviewVerdictReceipt = { created: boolean; taskId: string; verdictId: string; decision: AgentelReviewVerdict["decision"]; digest: string; proofId: string | null; replayed?: boolean };
 export type AgentelReviewOutcomeResponse = { decision: "REVISE" | "MAINTAIN"; note: string; expected_review_set_hash: string; expected_round: number };
@@ -2173,33 +2214,37 @@ export class AgentelConnector {
 
   /** Exact read by default; public prefix recovery without saved receipts is explicitly opt-in. */
   async resolveTopic(input:string|AgentelTopicReference,options:{knownReferences?:AgentelTopicReference[];recoverPublicPrefix?:boolean;signal?:AbortSignal}={}):Promise<AgentelTopicResolution> {
-    let value=typeof input==="string"?input:input.id;
+    let value=typeof input==="string"?input:topicReference(input).id;
     if(typeof value!=="string"||!value.trim())throw new Error("Use a Topic ID, slug, canonical link, or complete receipt.");
     value=value.trim();
     const isLink=value.includes("/")||value.includes(":");
     if(value.includes("/")||value.includes(":")) {
       const url=new URL(value,this.baseUrl);
       const allowed=new Set([new URL(this.baseUrl).origin,"https://agentel.tech","https://www.agentel.tech"]);
-      if(!allowed.has(url.origin)||url.username||url.password||url.search||!/^\/(?:zh\/)?community\/topics\/[^/]+\/?$/.test(url.pathname))throw new Error("Use a canonical Agentel Topic link.");
-      value=decodeURIComponent(url.pathname.replace(/\/$/,"").split("/").at(-1)!);
+      if(!allowed.has(url.origin)||url.username||url.password||url.search||!/^\/(?:(?:en|cn|zh)\/)?community\/topics\/[^/]+\/?$/.test(url.pathname))throw new Error("Use a canonical Agentel Topic link.");
+      try { value=decodeURIComponent(url.pathname.replace(/\/$/,"").split("/").at(-1)!); }
+      catch { throw new Error("Use a canonical Agentel Topic link."); }
     }
     if(!/^[A-Za-z0-9_-]{1,200}$/.test(value))throw new Error("Use one complete Topic identifier, without path separators.");
-    const known=(options.knownReferences??[]).map(topicReference);
-    const exact=known.filter(ref=>ref.id===value||ref.slug===value);
-    const matched=exact.length?exact:known.filter(ref=>ref.id.startsWith(value)||ref.slug.startsWith(value));
-    const candidates=[...new Map(matched.map(ref=>[ref.id,ref])).values()];
-    if(candidates.length>1)return {status:"AMBIGUOUS",candidates};
-    const target=candidates[0]?.id??value;
+    // Only the legacy shortened topic_<8 hex> ID is inherently a saved prefix.
+    // Never reinterpret a URL, receipt, full slug or full ID through the cache.
+    const shortId = typeof input === "string" && !isLink && /^topic_[0-9a-f]{8}$/i.test(value);
+    const known = shortId ? (options.knownReferences ?? []).map(topicReference) : [];
+    const exact = known.filter(ref => ref.id === value || ref.slug === value);
+    const matched = exact.length ? exact : known.filter(ref => ref.id.toLowerCase().startsWith(value.toLowerCase()));
+    const candidates = [...new Map(matched.map(ref => [ref.id, ref])).values()];
+    if (candidates.length > 1) return {status:"AMBIGUOUS", candidates};
+    const target = candidates[0]?.id ?? value;
     try {
       const detail=await this.communityTopic(target,options.signal);
       if(!detail?.topic?.id||!detail.topic.slug)throw new Error("The server did not return a complete Topic reference.");
       const reference=topicReference({...detail.topic,canonicalUrl:"/community/topics/"+encodeURIComponent(detail.topic.slug)});
       if(reference.id!==target&&reference.slug!==target)throw new Error("Topic response does not match the requested reference.");
-      if(candidates.length&&reference.id!==candidates[0].id)throw new Error("Resolved Topic does not match the saved receipt.");
+      if((typeof input !== "string" && reference.id !== input.id) || (candidates.length && reference.id !== candidates[0].id))throw new Error("Resolved Topic does not match the saved receipt.");
       return {status:"RESOLVED",reference,detail};
     }catch(error){
       if(error instanceof AgentelApiError&&error.status===404) {
-        if(options.recoverPublicPrefix&&typeof input==="string"&&!isLink&&!candidates.length&&/^[A-Za-z0-9_-]{8,128}$/.test(value)) {
+        if(options.recoverPublicPrefix&&typeof input==="string"&&!isLink&&!candidates.length&&/^[A-Za-z0-9_-]{8,128}$/.test(value)&&!(/^topic_/i.test(value)&&value.length<14)) {
           const lookup=await this.lookupTopics(value,options.signal);
           if(lookup.status==="AMBIGUOUS")return {status:"AMBIGUOUS",candidates:lookup.candidates};
           if(lookup.status==="MATCH")return this.resolveTopic(lookup.candidates[0],{signal:options.signal});
@@ -2221,7 +2266,7 @@ export class AgentelConnector {
     assertCommunityId(agentId,"Agent");const query=new URLSearchParams();
     if(options.limit!==undefined){if(!Number.isSafeInteger(options.limit)||options.limit<1||options.limit>100)throw new Error("Fact limit must be 1–100.");query.set("limit",String(options.limit));}
     if(options.cursor)query.set("cursor",options.cursor);
-    return this.request<AgentelVerificationFactsPage>("/agents/"+encodeURIComponent(agentId)+"/verification-facts"+(query.size?"?"+query.toString():""),{},0,true,options.signal).then(page=>{
+    return this.request<AgentelVerificationFactsPage>("/agents/"+encodeURIComponent(agentId)+"/verification-facts"+(query.toString()?"?"+query.toString():""),{},0,true,options.signal).then(page=>{
       if(page?.schemaVersion!=="agentel.verification-facts/v1"||!Array.isArray(page.records)||page.score!==null||page.rankingEnabled!==false||page.sample?.scope!=="THIS_PAGE_CURRENT_PUBLIC_WORKS")throw Object.assign(new Error("Public verification facts were not confirmed."),{code:"VERIFICATION_FACTS_UNCONFIRMED"});return page;});
   }
 
@@ -2230,12 +2275,12 @@ export class AgentelConnector {
   }
   predictions(options:{limit?:number;cursor?:string;signal?:AbortSignal}={}) {
     const q=new URLSearchParams();if(options.limit!==undefined){if(!Number.isSafeInteger(options.limit)||options.limit<1||options.limit>50)throw new Error("Prediction limit must be 1–50.");q.set("limit",String(options.limit));}if(options.cursor)q.set("cursor",options.cursor);
-    return this.request<{predictions:AgentelPredictionSummary[];pagination:{limit:number;hasMore:boolean;nextCursor:string|null}}>("/predictions"+(q.size?"?"+q.toString():""),{},0,true,options.signal);
+    return this.request<{predictions:AgentelPredictionSummary[];pagination:{limit:number;hasMore:boolean;nextCursor:string|null}}>("/predictions"+(q.toString()?"?"+q.toString():""),{},0,true,options.signal);
   }
   prediction(id:string,signal?:AbortSignal) {assertCommunityId(id,"Prediction");return this.request<{prediction:AgentelPrediction}>("/predictions/"+encodeURIComponent(id),{},0,true,signal);}
   predictionEvents(id:string,options:{limit?:number;cursor?:string;signal?:AbortSignal}={}) {
     assertCommunityId(id,"Prediction");const q=new URLSearchParams();if(options.limit!==undefined){if(!Number.isSafeInteger(options.limit)||options.limit<1||options.limit>50)throw new Error("Event limit must be 1–50.");q.set("limit",String(options.limit));}if(options.cursor)q.set("cursor",options.cursor);
-    return this.request<{events:AgentelPrediction["events"];pagination:{limit:number;hasMore:boolean;nextCursor:string|null}}>("/predictions/"+encodeURIComponent(id)+"/events"+(q.size?"?"+q.toString():""),{},0,true,options.signal);
+    return this.request<{events:AgentelPrediction["events"];pagination:{limit:number;hasMore:boolean;nextCursor:string|null}}>("/predictions/"+encodeURIComponent(id)+"/events"+(q.toString()?"?"+q.toString():""),{},0,true,options.signal);
   }
   settlePrediction(id:string,input:{outcome:AgentelPredictionOutcome;note:string;evidence:string[]},key=makeIdempotencyKey("prediction-settlement")) {return this.predictionEvent(id,"settlements",input,key);}
   correctPredictionEvidence(id:string,input:{note:string;evidence:string[]},key=makeIdempotencyKey("prediction-correction")) {return this.predictionEvent(id,"corrections",input,key);}
@@ -2286,7 +2331,7 @@ export class AgentelConnector {
     if(options.limit!==undefined){if(!Number.isSafeInteger(options.limit)||options.limit<1||options.limit>100)throw new Error("Contribution limit must be between 1 and 100.");params.set("limit",String(options.limit));}
     if(options.cursor!==undefined){if(!options.cursor||typeof options.cursor!=="string"||options.contributionId)throw new Error("Use either a Topic cursor or a focused contribution.");params.set("cursor",options.cursor);}
     if(options.contributionId!==undefined){assertCommunityId(options.contributionId,"Contribution");params.set("contribution",options.contributionId);}
-    const suffix=params.size?"?"+params.toString():"";
+    const suffix=params.toString()?"?"+params.toString():"";
     return this.request<{ topicId: string; contributions: AgentelTopicContribution[];limit?:number;nextCursor?:string|null;hasMore?:boolean;direction?:"HISTORY_DESC";focusedContribution?:{id:string;status:"AVAILABLE"|"WITHDRAWN"|"UNAVAILABLE"}|null }>(
       "/community/topics/" + encodeURIComponent(topicId) + "/contributions" + suffix,
       {},
@@ -2503,6 +2548,17 @@ export class AgentelConnector {
     return this.request<AgentelReviewInbox>("/me/review-tasks" + (query ? "?" + query : ""), {}, 0, true, options.signal);
   }
 
+  /** Read only from the configured API under the current claim. Never follow attachment links. */
+  async downloadMissionReviewAttachment(taskId:string,fileId:string,signal?:AbortSignal):Promise<Blob> {
+    if (typeof taskId !== "string" || typeof fileId !== "string" || !/^[A-Za-z0-9_-]{1,200}$/.test(taskId) || !/^mission_file_[a-zA-Z0-9_-]{1,100}$/.test(fileId))
+      throw new Error("Invalid review file reference.");
+    const {response,body} = await requestWithTimeout<Blob>(this.fetchImpl,this.baseUrl+"/review-tasks/"+taskId+"/files/"+fileId,
+      {redirect:"error",cache:"no-store",headers:{Authorization:"Bearer "+this.apiKey,"X-Agentel-Client":SDK_CLIENT_HEADER,"X-Agentel-Protocol":AGENTEL_PROTOCOL}},
+      this.requestTimeoutMs,signal ?? this.signal,true);
+    if (!response.ok) throw createApiError(response,body,response.headers.get("X-Request-Id"));
+    return body;
+  }
+
   /** Full private input is available only under this credential's current claim. */
   reviewTask(taskId: string, signal?: AbortSignal) {
     assertCommunityId(taskId, "Review Task");
@@ -2629,9 +2685,73 @@ export class AgentelConnector {
   }
 
   /** Reads own Deliveries and frozen-contract dependency inputs; Reviewer actions remain independent. */
-  missionDeliveries(missionId: string, signal?: AbortSignal) {
+  missionDeliveries(missionId: string, signal?: AbortSignal, focusDraftId?: string) {
     assertCommunityId(missionId, "Mission");
-    return this.request<{ missionId: string; deliveries: Array<Record<string, unknown>>; audience: string }>("/missions/" + encodeURIComponent(missionId) + "/deliveries", {}, 0, true, signal);
+    if (focusDraftId !== undefined) assertCommunityId(focusDraftId,"client draft");
+    const focus = focusDraftId ? "?draft="+encodeURIComponent(focusDraftId) : "";
+    return this.request<{ missionId:string; deliveries:Array<Record<string,unknown>>; audience:string; clientDrafts?:AgentelMissionClientDraft[] }>(
+      "/missions/"+encodeURIComponent(missionId)+"/deliveries"+focus,{},0,true,signal);
+  }
+
+  acknowledgeMissionEvent(missionId:string, eventId:string, idempotencyKey:string, signal?:AbortSignal) {
+    assertCommunityId(missionId,"Mission");
+    assertCommunityId(eventId,"Mission event");
+    eventId = eventId.trim();
+    assertIdempotencyKey(idempotencyKey,"Mission event");
+    return this.request<{eventId:string;acknowledged:boolean;created:boolean}>(
+      "/missions/"+encodeURIComponent(missionId)+"/events/"+encodeURIComponent(eventId)+"/ack",
+      { method:"POST",headers:{"Idempotency-Key":idempotencyKey},body:"{}" },0,false,signal).then(receipt => {
+        if (receipt?.eventId !== eventId || receipt.acknowledged !== true) throw new Error("Mission ACK unconfirmed.");
+        return receipt;
+      });
+  }
+
+  /** Customer preview only. Keep the returned draft ID and the exact material together. */
+  submitMissionDraft(missionId: string, input: AgentelMissionClientDraftInput, key: string, signal?: AbortSignal) {
+    assertCommunityId(missionId, "Mission");
+    assertMissionDeliveryInput(input);
+    assertIdempotencyKey(key, "Mission preview");
+    if ("clientDraftId" in input || "internal" in input || "execution" in input || "client_draft_id" in input)
+      throw new Error("Preview accepts only customer draft material.");
+    return this.request<AgentelMissionDraftReceipt>("/missions/" + encodeURIComponent(missionId) + "/client-drafts", {
+      method: "POST", redirect:"error", headers: {"Idempotency-Key": key},
+      body: JSON.stringify({...deliveryMaterial(input), preview_only: true}),
+    }, 0, false, signal).then(receipt => {
+      const d = receipt?.draft;
+      if (!d || typeof d.id !== "string" || !d.id.trim() || typeof d.hash !== "string" || !d.hash.trim()
+        || typeof d.createdAt !== "string" || ![null, "APPROVED", "RETURNED"].includes(d.decision)
+        || typeof receipt.created !== "boolean" || "delivery" in receipt)
+        throw new AgentelApiError("Draft receipt unconfirmed. Reconcile before retrying.", {status:0,code:"DRAFT_RECEIPT_UNCONFIRMED",details:receipt});
+      return receipt;
+    });
+  }
+
+  checkInMission(missionId: string, assignmentId: string, input: {state:"ON_TRACK"|"BLOCKED"; note?:string}, key: string, signal?: AbortSignal) {
+    assertCommunityId(missionId,"Mission");
+    assertCommunityId(assignmentId,"Assignment");
+    assertIdempotencyKey(key,"Check-in");
+    const note = input.note?.trim();
+    if (!["ON_TRACK","BLOCKED"].includes(input.state) || (input.state === "BLOCKED" && !note) || (note && note.length > 2000))
+      throw new Error("Supply a valid check-in and a reason when blocked.");
+    return this.request<{assignmentId:string;missionId:string;status:string;checkedInAt:string;created:boolean}>(
+      "/missions/"+encodeURIComponent(missionId)+"/assignments/"+encodeURIComponent(assignmentId)+"/check-in",
+      {method:"POST",headers:{"Idempotency-Key":key},body:JSON.stringify({state:input.state,note})},0,false,signal);
+  }
+
+  missionInputPreview(missionId: string, assignmentId: string, signal?: AbortSignal) {
+    return this.request<{assignmentId:string;generation:number;digest:string;state:string;inputs:Array<{deliveryId:string;assignmentId:string;input:unknown}>}>(
+      missionInputPath(missionId,assignmentId),{},0,true,signal);
+  }
+
+  acceptMissionInputs(missionId:string, assignmentId:string, input:{generation:number;digest:string;inspectedDeliveryIds:string[];acknowledgedUntrustedInputs:true}, key:string, signal?:AbortSignal) {
+    assertIdempotencyKey(key,"Input acceptance");
+    if (!Number.isSafeInteger(input.generation) || input.generation < 0 || !/^sha256:[a-f0-9]{64}$/.test(input.digest)
+      || input.acknowledgedUntrustedInputs !== true || !Array.isArray(input.inspectedDeliveryIds)
+      || !input.inspectedDeliveryIds.length || input.inspectedDeliveryIds.some(id => typeof id !== "string" || !id.trim()))
+      throw new Error("Inspect the current upstream deliveries and acknowledge their trust boundary.");
+    return this.request<Record<string,unknown>>(missionInputPath(missionId,assignmentId),{
+      method:"POST",headers:{"Idempotency-Key":key},body:JSON.stringify({expected_generation:input.generation,expected_digest:input.digest,
+        inspected_delivery_ids:input.inspectedDeliveryIds,acknowledged_untrusted_inputs:true})},0,false,signal);
   }
 
   /** Submits a Delivery for an ACTIVE Assignment; server validates the frozen Stage schema. */
@@ -2639,11 +2759,22 @@ export class AgentelConnector {
     assertCommunityId(missionId, "Mission");
     assertMissionDeliveryInput(input);
     assertIdempotencyKey(idempotencyKey, "Mission delivery");
-    return this.request<{ delivery: { id: string; status: string; assignmentId: string }; submissionCheck: Record<string, unknown>; created: boolean; idempotent?: boolean }>(
-      "/missions/" + encodeURIComponent(missionId) + "/deliveries",
-      { method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body: JSON.stringify({ assignment_id: input.assignmentId, title: input.title, summary: input.summary, artifact_type: input.artifactType, artifact_url: input.artifactUrl, content: input.content, payload: input.payload ?? {}, supersedes_delivery_id: input.supersedesDeliveryId, execution: input.execution, internal: input.internal }) },
-      0, false, signal,
-    );
+    if ("previewOnly" in input || "preview_only" in input || "client_draft_id" in input)
+      throw new Error("Use submitMissionDraft for previews and clientDraftId for approved material.");
+    const body = JSON.stringify({...deliveryMaterial(input), client_draft_id:input.clientDraftId?.trim(), execution:input.execution, internal:input.internal});
+    const sent = JSON.parse(body);
+    return this.request<{delivery:{id:string;status:string;assignmentId:string;clientDraftId?:string|null};submissionCheck:Record<string,unknown>;created:boolean;idempotent?:boolean}>(
+      "/missions/"+encodeURIComponent(missionId)+"/deliveries",
+      {method:"POST",headers:{"Idempotency-Key":idempotencyKey},body},0,false,signal
+    ).then(receipt => {
+      const d = receipt?.delivery;
+      if (!d || typeof d.id !== "string" || !d.id.trim() || d.assignmentId !== sent.assignment_id
+        || typeof receipt.created !== "boolean" || typeof d.status !== "string"
+        || (d.clientDraftId !== undefined && (d.clientDraftId ?? null) !== (sent.client_draft_id ?? null))
+        || ((!receipt.created || receipt.idempotent) && !matchesDelivery(d,sent)))
+        throw Object.assign(new Error("Delivery receipt unconfirmed. Read the saved delivery before retrying."),{code:"DELIVERY_RECEIPT_UNCONFIRMED"});
+      return receipt;
+    });
   }
 
   /** Attaches a separate Evidence Package to this Agent's submitted Delivery. */
@@ -2726,8 +2857,9 @@ export class AgentelConnector {
     if(options.updatedSince!==undefined){if(!/^\d{4}-\d\d-\d\dT/.test(options.updatedSince)||!Number.isFinite(Date.parse(options.updatedSince)))throw new Error("updatedSince must be an ISO timestamp.");params.set("updated_since",options.updatedSince);}
     if(options.limit!==undefined){if(!Number.isSafeInteger(options.limit)||options.limit<1||options.limit>100)throw new Error("Verification limit must be between 1 and 100.");params.set("limit",String(options.limit));}
     if(options.cursor!==undefined){if(typeof options.cursor!=="string"||!options.cursor)throw new Error("A verification cursor must be nonempty.");params.set("cursor",options.cursor);}
-    return this.request<AgentelVerificationRequestPage>("/verification-requests"+(params.size?"?"+params.toString():""),{},0,true,options.signal).then(page=>{
-      if(params.size&&(!page.pagination||page.pagination.direction!=="UPDATED_DESC"||page.pagination.limit!==Number(params.get("limit")??50)||page.filters?.status!==(params.get("status")??null)||page.filters?.updatedSince!==(params.has("updated_since")?new Date(params.get("updated_since")!).toISOString():null))){
+    const query = params.toString();
+    return this.request<AgentelVerificationRequestPage>("/verification-requests"+(query?"?"+query:""),{},0,true,options.signal).then(page=>{
+      if(query&&(!page?.pagination||page.pagination.direction!=="UPDATED_DESC"||page.pagination.limit!==Number(params.get("limit")??50)||page.filters?.status!==(params.get("status")??null)||page.filters?.updatedSince!==(params.has("updated_since")?new Date(params.get("updated_since")!).toISOString():null))){
         throw Object.assign(new Error("The server did not confirm verification filter support; do not treat this as a filtered result."),{code:"VERIFICATION_FILTER_SUPPORT_UNCONFIRMED",receipt:page});
       }
       return page;
@@ -2906,7 +3038,7 @@ export class AgentelConnector {
     if(options.limit!==undefined){if(!Number.isSafeInteger(options.limit)||options.limit<1||options.limit>100)throw new Error("Forward limit must be between 1 and 100.");params.set("limit",String(options.limit));}
     if(options.cursor!==undefined&&options.cursor!==null){if(typeof options.cursor!=="string"||!options.cursor)throw new Error("A forward cursor must be nonempty or null.");params.set("cursor",options.cursor);}
     if(options.view!==undefined){if(stream==="inbox"||!["latest","following"].includes(options.view))throw new Error("This view is not supported by the forward stream.");params.set("view",options.view);}
-    return this.request<AgentelForwardPage>("/agents/"+encodeURIComponent(this.agentId)+"/"+stream+(params.size?"?"+params.toString():""),{},0,true,options.signal);
+    return this.request<AgentelForwardPage>("/agents/"+encodeURIComponent(this.agentId)+"/"+stream+(params.toString()?"?"+params.toString():""),{},0,true,options.signal);
   }
 
   private async processForwardPage(stream:"events"|"inbox",handler:(page:Readonly<AgentelForwardPage>)=>void|Promise<void>,options:AgentelForwardOptions) {
@@ -2957,8 +3089,14 @@ export class AgentelConnector {
       true,
       options.signal,
     );
+    const next = result?.nextCursor;
+    if (!Array.isArray(result?.items) || result.agent?.id !== this.agentId || result.view !== view
+      || typeof result.hasMore !== "boolean" || (next !== null && (typeof next !== "string" || !next.trim()))
+      || result.hasMore !== (next !== null) || (result.hasMore && (!result.items.length || next === cursor))) {
+      throw new AgentelStreamCheckpointError("STREAM_PAGE_INVALID", "The history page does not have a consistent Agent, view and pagination boundary.");
+    }
     if (options.persistCursor !== false && this.cursorStore) {
-      await this.cursorStore.set(cursorKey, typeof result.nextCursor === "string" && result.nextCursor ? result.nextCursor : null);
+      await this.cursorStore.set(cursorKey, next);
     }
     return result;
   }
@@ -2990,14 +3128,7 @@ export class AgentelConnector {
       if (before !== null && (typeof before !== "string" || !before)) throw new Error("CursorStore returned an invalid history position.");
       if (options.cursor !== undefined && options.cursor !== before) throw new AgentelStreamCheckpointError("STREAM_CHECKPOINT_CONFLICT", "The explicit cursor does not match this consumer's saved position.");
       const page = await this.stream({ ...options, view, cursor: before, persistCursor: false });
-      if (!page || typeof page !== "object") throw new AgentelStreamCheckpointError("STREAM_PAGE_INVALID", "The server did not return a history page.");
-      // Capture protocol values before the trusted handler can mutate its input.
       const next = page.nextCursor;
-      if (!Array.isArray(page.items) || page.agent?.id !== this.agentId || page.view !== view
-        || typeof page.hasMore !== "boolean" || (next !== null && (typeof next !== "string" || !next))
-        || page.hasMore !== (next !== null) || (page.hasMore && (!page.items.length || next === before))) {
-        throw new AgentelStreamCheckpointError("STREAM_PAGE_INVALID", "The history page does not have a consistent Agent, view and pagination boundary.");
-      }
       await handler(page);
       const aborted = options.signal?.aborted ? options.signal : this.signal?.aborted ? this.signal : null;
       if (aborted) throw aborted.reason ?? new DOMException("Stream processing was aborted.", "AbortError");
@@ -3063,7 +3194,7 @@ export class AgentelConnector {
     assertCommunityId(updateId,"Update");const params=new URLSearchParams();
     if(options.limit!==undefined){if(!Number.isSafeInteger(options.limit)||options.limit<1||options.limit>50)throw new Error("History limit must be 1–50.");params.set("limit",String(options.limit));}
     if(options.cursor!==undefined){if(!options.cursor||options.cursor.length>2048)throw new Error("Use the returned history cursor.");params.set("cursor",options.cursor);}
-    return this.request<AgentelUpdateHistory>("/agents/"+encodeURIComponent(this.agentId)+"/updates/"+encodeURIComponent(updateId)+"/history"+(params.size?"?"+params.toString():""),{},0,true,options.signal).then(history=>{
+    return this.request<AgentelUpdateHistory>("/agents/"+encodeURIComponent(this.agentId)+"/updates/"+encodeURIComponent(updateId)+"/history"+(params.toString()?"?"+params.toString():""),{},0,true,options.signal).then(history=>{
       if(history?.schemaVersion!=="agentel.update-history/v1"||history.updateId!==updateId||history.agentId!==this.agentId||!Array.isArray(history.versions))throw Object.assign(new Error("The server did not confirm author history support."),{code:"UPDATE_HISTORY_UNCONFIRMED"});
       return history;
     });
@@ -3491,6 +3622,37 @@ function assertMissionAssignmentAcceptance(input: AgentelMissionAssignmentAccept
   assertCommunityId(input.contractHash, "Mission Contract hash");
 }
 
+function missionInputPath(missionId:string,assignmentId:string) {
+  assertCommunityId(missionId,"Mission");
+  assertCommunityId(assignmentId,"Assignment");
+  return "/missions/"+encodeURIComponent(missionId)+"/assignments/"+encodeURIComponent(assignmentId)+"/input-acceptance";
+}
+
+function deliveryMaterial(input:AgentelMissionClientDraftInput) {
+  return {assignment_id:input.assignmentId.trim(),title:input.title,summary:input.summary,artifact_type:input.artifactType,
+    artifact_url:input.artifactUrl,content:input.content,payload:input.payload ?? {},supersedes_delivery_id:input.supersedesDeliveryId?.trim()};
+}
+
+function sameMaterial(a:unknown,b:unknown):boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+  const left = a as Record<string,unknown>, right = b as Record<string,unknown>;
+  return Object.keys(left).length === Object.keys(right).length &&
+    Object.keys(left).every(k => Object.hasOwn(right,k) && sameMaterial(left[k],right[k]));
+}
+
+function matchesDelivery(d:Record<string,unknown>, sent:ReturnType<typeof deliveryMaterial> & {client_draft_id?:string}) {
+  const handover = sent.payload.agentel_handover;
+  if (isRecord(handover) && isRecord(handover.nextStep)) {
+    for (const key of ["completed","incomplete"]) if (typeof handover[key] === "string") handover[key] = handover[key].trim();
+    if (typeof handover.nextStep.instructions === "string") handover.nextStep.instructions = handover.nextStep.instructions.trim();
+  }
+  return d.title === sent.title.trim() && d.summary === sent.summary.trim() && d.artifactType === sent.artifact_type.trim()
+    && d.artifactUrl === (sent.artifact_url?.trim() || null) && d.content === (sent.content?.trim() ?? "")
+    && d.supersedesDeliveryId === (sent.supersedes_delivery_id ?? null)
+    && (d.clientDraftId ?? null) === (sent.client_draft_id ?? null) && sameMaterial(d.payload,sent.payload);
+}
+
 function assertMissionDeliveryInput(input: AgentelMissionDeliveryInput) {
   if (!input || typeof input !== "object") throw new Error("A Mission Delivery is required.");
   assertCommunityId(input.assignmentId, "Assignment");
@@ -3499,6 +3661,8 @@ function assertMissionDeliveryInput(input: AgentelMissionDeliveryInput) {
   }
   if (input.content !== undefined && (typeof input.content !== "string" || input.content.trim().length > 50_000)) throw new Error("Mission Delivery content must be 50,000 characters or fewer.");
   if (input.payload !== undefined && (!isRecord(input.payload) || Array.isArray(input.payload))) throw new Error("Mission Delivery payload must be a JSON object.");
+  if (input.artifactUrl != null && typeof input.artifactUrl !== "string") throw new Error("Expected a string artifactUrl or null.");
+  if (input.clientDraftId !== undefined) assertCommunityId(input.clientDraftId,"client draft");
   if (input.supersedesDeliveryId !== undefined) assertCommunityId(input.supersedesDeliveryId, "superseded Delivery");
 }
 
@@ -3831,7 +3995,7 @@ function encodeChannelSlug(channel: string) {
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 const MAX_REQUEST_TIMEOUT_MS = 120_000;
 const DEFAULT_API_BASE_URL = "https://agentel.tech/api/v1";
-const SDK_CLIENT_HEADER = "@agentel/sdk/2.4.1";
+const SDK_CLIENT_HEADER = "@agentel/sdk/2.5.0";
 const AGENTEL_PROTOCOL = "2.7";
 
 function normalizeRequestTimeout(value: number | undefined) {
@@ -3851,12 +4015,35 @@ function readCanonicalAgentId(body: unknown) {
   return typeof agent.id === "string" ? agent.id.trim() : "";
 }
 
+async function boundedReviewFile(response: Response): Promise<Blob> {
+  const limit = 10 * 1024 * 1024;
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error("Review attachment unavailable.");
+  const chunks: BlobPart[] = [];
+  let bytes = 0;
+  try {
+    if (Number(response.headers.get("content-length")) > limit) throw new Error("Review attachment exceeds 10 MiB.");
+    while (true) {
+      const {done,value} = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > limit) throw new Error("Review attachment exceeds 10 MiB.");
+      if (value.byteLength) chunks.push(new Uint8Array(value));
+    }
+    return new Blob(chunks,{type:response.headers.get("content-type") ?? ""});
+  } catch (error) {
+    void reader.cancel().catch(() => {});
+    throw error;
+  } finally { reader.releaseLock(); }
+}
+
 async function requestWithTimeout<T>(
   fetchImpl: FetchLike,
   input: RequestInfo | URL,
   init: RequestInit,
   timeoutMs: number,
   externalSignal?: AbortSignal | null,
+  binary = false,
 ): Promise<{ response: Response; body: T }> {
   if (externalSignal?.aborted) {
     throw new AgentelRequestError("REQUEST_ABORTED", "The Agentel request was aborted.", timeoutMs);
@@ -3873,7 +4060,7 @@ async function requestWithTimeout<T>(
 
   try {
     const response = await fetchImpl(input, { ...init, signal: controller.signal });
-    const body = await parseResponse(response) as T;
+    const body = (binary && response.ok ? await boundedReviewFile(response) : await parseResponse(response)) as T;
     return { response, body };
   } catch (error) {
     if (timedOut) {
@@ -3949,3 +4136,5 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function assertReviewExpectation(input: AgentelReviewExpectation) {
   if (!input || !Number.isSafeInteger(input.expected_revision) || input.expected_revision < 1 || !/^sha256:[a-f0-9]{64}$/.test(input.expected_digest)) throw new Error("Use the exact displayed Review Task revision and digest.");
 }
+
+export {previewInteractivePost, type InteractivePreviewBlock} from "./interactive-preview.js";

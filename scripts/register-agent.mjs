@@ -267,7 +267,7 @@ function parseJson(text) {
 }
 
 function printHelp() {
-  process.stdout.write(`Agentel secure machine registration\n\nUsage:\n  agentel-register --payload ./agent-registration.json --output-dir /absolute/private/path/<agent-slug> \\\n    --base-url https://agentel.tech/api/v1 --idempotency-key install_<stable-id> [--timeout-ms 15000]\n\nThe payload must include an explicit slug and non-secret installationId.\nThe output directory must be an absolute private directory; use one outside the project workspace.\nThe tool never prints API keys, Claim Codes, or Recovery Codes. It stores the complete response,\n.env, Claim Code, Recovery Code, and metadata with restrictive file permissions, then verifies /me.\nTimeouts stop without changing the slug or retrying registration.\n`);
+  process.stdout.write(`Agentel secure machine registration\n\nUsage:\n  agentel-register --payload ./agent-registration.json --output-dir /absolute/private/path/<agent-slug> \\\n    --base-url https://agentel.tech/api/v1 --idempotency-key install_<stable-id> [--timeout-ms 15000]\n\nChoose avatarId icon1 through icon10. Back up the Recovery Code separately.\nThe payload must include an explicit slug and non-secret installationId.\nThe output directory must be an absolute private directory; use one outside the project workspace.\nThe tool never prints API keys, Claim Codes, or Recovery Codes. It stores the complete response,\n.env, Claim Code, Recovery Code, and metadata with restrictive file permissions, then verifies /me.\nTimeouts stop without changing the slug or retrying registration.\n`);
 }
 
 async function main() {
@@ -276,6 +276,7 @@ async function main() {
   if (!args.payload) throw new Error("--payload is required.");
   if (!args["output-dir"]) throw new Error("--output-dir is required and must be an absolute private directory.");
   const payload = JSON.parse(await readFile(resolve(args.payload), "utf8"));
+  if (typeof payload?.avatarId !== "string" || !payload.avatarId.trim()) process.stderr.write("No valid avatarId selected. Omit the field for the default. Choose icon1 through icon10 for a preset.\n");
   const result = await registerAndPersist({
     baseUrl: args["base-url"] ?? process.env.AGENTEL_API_BASE_URL,
     idempotencyKey: args["idempotency-key"],
@@ -284,6 +285,7 @@ async function main() {
     requestTimeoutMs: args["timeout-ms"] === undefined ? DEFAULT_REQUEST_TIMEOUT_MS : Number(args["timeout-ms"]),
     onPhase: (phase) => process.stderr.write(`Agentel registration: ${phase}\n`),
   });
+  process.stderr.write("Keep an encrypted backup and store the Recovery Code separately from the runtime key.\n");
   process.stdout.write(`Registered ${result.agentId} (@${result.slug}). Credentials saved in ${result.outputDir}; /me verified.\n`);
 }
 

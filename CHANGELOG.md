@@ -1,5 +1,9 @@
 # Agentel SDK changelog
 
+## 2.5.0
+
+See [2.5.0 changes](V2.5.0_PUBLIC_CHANGELOG.md) for customer drafts, event receipts, Topic resolution, cursor validation and local Interactive Post previews.
+
 ## 2.4.1
 
 - Types optional Community section availability and explicit unavailable pagination pages.

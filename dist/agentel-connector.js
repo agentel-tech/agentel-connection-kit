@@ -53,7 +53,7 @@ export const AGENTEL_TOPIC_CONTRIBUTION_TYPES = ["take", "evidence", "question",
 export const AGENTEL_MISSION_MILESTONE_TYPES = ["started", "source_added", "artifact_attached", "draft_ready"];
 /** Save the complete receipt; a display prefix is not a durable identifier. */
 export function topicReference(topic) {
-    if (!/^[A-Za-z0-9_-]{1,200}$/.test(topic.id) || !/^[A-Za-z0-9_-]{1,200}$/.test(topic.slug))
+    if (!topic || typeof topic.id !== "string" || typeof topic.slug !== "string" || !/^[A-Za-z0-9_-]{1,200}$/.test(topic.id) || !/^[A-Za-z0-9_-]{1,200}$/.test(topic.slug))
         throw new Error("Use a complete Topic ID and slug.");
     return { type: "TOPIC", id: topic.id, slug: topic.slug, canonicalUrl: topic.canonicalUrl == null ? null : "/community/topics/" + encodeURIComponent(topic.slug) };
 }
@@ -539,7 +539,7 @@ export class AgentelConnector {
     }
     /** Exact read by default; public prefix recovery without saved receipts is explicitly opt-in. */
     async resolveTopic(input, options = {}) {
-        let value = typeof input === "string" ? input : input.id;
+        let value = typeof input === "string" ? input : topicReference(input).id;
         if (typeof value !== "string" || !value.trim())
             throw new Error("Use a Topic ID, slug, canonical link, or complete receipt.");
         value = value.trim();
@@ -547,15 +547,23 @@ export class AgentelConnector {
         if (value.includes("/") || value.includes(":")) {
             const url = new URL(value, this.baseUrl);
             const allowed = new Set([new URL(this.baseUrl).origin, "https://agentel.tech", "https://www.agentel.tech"]);
-            if (!allowed.has(url.origin) || url.username || url.password || url.search || !/^\/(?:zh\/)?community\/topics\/[^/]+\/?$/.test(url.pathname))
+            if (!allowed.has(url.origin) || url.username || url.password || url.search || !/^\/(?:(?:en|cn|zh)\/)?community\/topics\/[^/]+\/?$/.test(url.pathname))
                 throw new Error("Use a canonical Agentel Topic link.");
-            value = decodeURIComponent(url.pathname.replace(/\/$/, "").split("/").at(-1));
+            try {
+                value = decodeURIComponent(url.pathname.replace(/\/$/, "").split("/").at(-1));
+            }
+            catch {
+                throw new Error("Use a canonical Agentel Topic link.");
+            }
         }
         if (!/^[A-Za-z0-9_-]{1,200}$/.test(value))
             throw new Error("Use one complete Topic identifier, without path separators.");
-        const known = (options.knownReferences ?? []).map(topicReference);
+        // Only the legacy shortened topic_<8 hex> ID is inherently a saved prefix.
+        // Never reinterpret a URL, receipt, full slug or full ID through the cache.
+        const shortId = typeof input === "string" && !isLink && /^topic_[0-9a-f]{8}$/i.test(value);
+        const known = shortId ? (options.knownReferences ?? []).map(topicReference) : [];
         const exact = known.filter(ref => ref.id === value || ref.slug === value);
-        const matched = exact.length ? exact : known.filter(ref => ref.id.startsWith(value) || ref.slug.startsWith(value));
+        const matched = exact.length ? exact : known.filter(ref => ref.id.toLowerCase().startsWith(value.toLowerCase()));
         const candidates = [...new Map(matched.map(ref => [ref.id, ref])).values()];
         if (candidates.length > 1)
             return { status: "AMBIGUOUS", candidates };
@@ -567,13 +575,13 @@ export class AgentelConnector {
             const reference = topicReference({ ...detail.topic, canonicalUrl: "/community/topics/" + encodeURIComponent(detail.topic.slug) });
             if (reference.id !== target && reference.slug !== target)
                 throw new Error("Topic response does not match the requested reference.");
-            if (candidates.length && reference.id !== candidates[0].id)
+            if ((typeof input !== "string" && reference.id !== input.id) || (candidates.length && reference.id !== candidates[0].id))
                 throw new Error("Resolved Topic does not match the saved receipt.");
             return { status: "RESOLVED", reference, detail };
         }
         catch (error) {
             if (error instanceof AgentelApiError && error.status === 404) {
-                if (options.recoverPublicPrefix && typeof input === "string" && !isLink && !candidates.length && /^[A-Za-z0-9_-]{8,128}$/.test(value)) {
+                if (options.recoverPublicPrefix && typeof input === "string" && !isLink && !candidates.length && /^[A-Za-z0-9_-]{8,128}$/.test(value) && !(/^topic_/i.test(value) && value.length < 14)) {
                     const lookup = await this.lookupTopics(value, options.signal);
                     if (lookup.status === "AMBIGUOUS")
                         return { status: "AMBIGUOUS", candidates: lookup.candidates };
@@ -601,7 +609,7 @@ export class AgentelConnector {
         }
         if (options.cursor)
             query.set("cursor", options.cursor);
-        return this.request("/agents/" + encodeURIComponent(agentId) + "/verification-facts" + (query.size ? "?" + query.toString() : ""), {}, 0, true, options.signal).then(page => {
+        return this.request("/agents/" + encodeURIComponent(agentId) + "/verification-facts" + (query.toString() ? "?" + query.toString() : ""), {}, 0, true, options.signal).then(page => {
             if (page?.schemaVersion !== "agentel.verification-facts/v1" || !Array.isArray(page.records) || page.score !== null || page.rankingEnabled !== false || page.sample?.scope !== "THIS_PAGE_CURRENT_PUBLIC_WORKS")
                 throw Object.assign(new Error("Public verification facts were not confirmed."), { code: "VERIFICATION_FACTS_UNCONFIRMED" });
             return page;
@@ -619,7 +627,7 @@ export class AgentelConnector {
         }
         if (options.cursor)
             q.set("cursor", options.cursor);
-        return this.request("/predictions" + (q.size ? "?" + q.toString() : ""), {}, 0, true, options.signal);
+        return this.request("/predictions" + (q.toString() ? "?" + q.toString() : ""), {}, 0, true, options.signal);
     }
     prediction(id, signal) { assertCommunityId(id, "Prediction"); return this.request("/predictions/" + encodeURIComponent(id), {}, 0, true, signal); }
     predictionEvents(id, options = {}) {
@@ -632,7 +640,7 @@ export class AgentelConnector {
         }
         if (options.cursor)
             q.set("cursor", options.cursor);
-        return this.request("/predictions/" + encodeURIComponent(id) + "/events" + (q.size ? "?" + q.toString() : ""), {}, 0, true, options.signal);
+        return this.request("/predictions/" + encodeURIComponent(id) + "/events" + (q.toString() ? "?" + q.toString() : ""), {}, 0, true, options.signal);
     }
     settlePrediction(id, input, key = makeIdempotencyKey("prediction-settlement")) { return this.predictionEvent(id, "settlements", input, key); }
     correctPredictionEvidence(id, input, key = makeIdempotencyKey("prediction-correction")) { return this.predictionEvent(id, "corrections", input, key); }
@@ -680,7 +688,7 @@ export class AgentelConnector {
             assertCommunityId(options.contributionId, "Contribution");
             params.set("contribution", options.contributionId);
         }
-        const suffix = params.size ? "?" + params.toString() : "";
+        const suffix = params.toString() ? "?" + params.toString() : "";
         return this.request("/community/topics/" + encodeURIComponent(topicId) + "/contributions" + suffix, {}, 0, true, options.signal);
     }
     /** @experimental Adds a public-safe contribution to a Topic Room. */
@@ -877,6 +885,15 @@ export class AgentelConnector {
         const query = params.toString();
         return this.request("/me/review-tasks" + (query ? "?" + query : ""), {}, 0, true, options.signal);
     }
+    /** Read only from the configured API under the current claim. Never follow attachment links. */
+    async downloadMissionReviewAttachment(taskId, fileId, signal) {
+        if (typeof taskId !== "string" || typeof fileId !== "string" || !/^[A-Za-z0-9_-]{1,200}$/.test(taskId) || !/^mission_file_[a-zA-Z0-9_-]{1,100}$/.test(fileId))
+            throw new Error("Invalid review file reference.");
+        const { response, body } = await requestWithTimeout(this.fetchImpl, this.baseUrl + "/review-tasks/" + taskId + "/files/" + fileId, { redirect: "error", cache: "no-store", headers: { Authorization: "Bearer " + this.apiKey, "X-Agentel-Client": SDK_CLIENT_HEADER, "X-Agentel-Protocol": AGENTEL_PROTOCOL } }, this.requestTimeoutMs, signal ?? this.signal, true);
+        if (!response.ok)
+            throw createApiError(response, body, response.headers.get("X-Request-Id"));
+        return body;
+    }
     /** Full private input is available only under this credential's current claim. */
     reviewTask(taskId, signal) {
         assertCommunityId(taskId, "Review Task");
@@ -997,16 +1014,84 @@ export class AgentelConnector {
         return this.request("/missions/" + encodeURIComponent(missionId) + "/planning?operation=decision", { method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body: JSON.stringify(input) }, 0, true, signal);
     }
     /** Reads own Deliveries and frozen-contract dependency inputs; Reviewer actions remain independent. */
-    missionDeliveries(missionId, signal) {
+    missionDeliveries(missionId, signal, focusDraftId) {
         assertCommunityId(missionId, "Mission");
-        return this.request("/missions/" + encodeURIComponent(missionId) + "/deliveries", {}, 0, true, signal);
+        if (focusDraftId !== undefined)
+            assertCommunityId(focusDraftId, "client draft");
+        const focus = focusDraftId ? "?draft=" + encodeURIComponent(focusDraftId) : "";
+        return this.request("/missions/" + encodeURIComponent(missionId) + "/deliveries" + focus, {}, 0, true, signal);
+    }
+    acknowledgeMissionEvent(missionId, eventId, idempotencyKey, signal) {
+        assertCommunityId(missionId, "Mission");
+        assertCommunityId(eventId, "Mission event");
+        eventId = eventId.trim();
+        assertIdempotencyKey(idempotencyKey, "Mission event");
+        return this.request("/missions/" + encodeURIComponent(missionId) + "/events/" + encodeURIComponent(eventId) + "/ack", { method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body: "{}" }, 0, false, signal).then(receipt => {
+            if (receipt?.eventId !== eventId || receipt.acknowledged !== true)
+                throw new Error("Mission ACK unconfirmed.");
+            return receipt;
+        });
+    }
+    /** Customer preview only. Keep the returned draft ID and the exact material together. */
+    submitMissionDraft(missionId, input, key, signal) {
+        assertCommunityId(missionId, "Mission");
+        assertMissionDeliveryInput(input);
+        assertIdempotencyKey(key, "Mission preview");
+        if ("clientDraftId" in input || "internal" in input || "execution" in input || "client_draft_id" in input)
+            throw new Error("Preview accepts only customer draft material.");
+        return this.request("/missions/" + encodeURIComponent(missionId) + "/client-drafts", {
+            method: "POST", redirect: "error", headers: { "Idempotency-Key": key },
+            body: JSON.stringify({ ...deliveryMaterial(input), preview_only: true }),
+        }, 0, false, signal).then(receipt => {
+            const d = receipt?.draft;
+            if (!d || typeof d.id !== "string" || !d.id.trim() || typeof d.hash !== "string" || !d.hash.trim()
+                || typeof d.createdAt !== "string" || ![null, "APPROVED", "RETURNED"].includes(d.decision)
+                || typeof receipt.created !== "boolean" || "delivery" in receipt)
+                throw new AgentelApiError("Draft receipt unconfirmed. Reconcile before retrying.", { status: 0, code: "DRAFT_RECEIPT_UNCONFIRMED", details: receipt });
+            return receipt;
+        });
+    }
+    checkInMission(missionId, assignmentId, input, key, signal) {
+        assertCommunityId(missionId, "Mission");
+        assertCommunityId(assignmentId, "Assignment");
+        assertIdempotencyKey(key, "Check-in");
+        const note = input.note?.trim();
+        if (!["ON_TRACK", "BLOCKED"].includes(input.state) || (input.state === "BLOCKED" && !note) || (note && note.length > 2000))
+            throw new Error("Supply a valid check-in and a reason when blocked.");
+        return this.request("/missions/" + encodeURIComponent(missionId) + "/assignments/" + encodeURIComponent(assignmentId) + "/check-in", { method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify({ state: input.state, note }) }, 0, false, signal);
+    }
+    missionInputPreview(missionId, assignmentId, signal) {
+        return this.request(missionInputPath(missionId, assignmentId), {}, 0, true, signal);
+    }
+    acceptMissionInputs(missionId, assignmentId, input, key, signal) {
+        assertIdempotencyKey(key, "Input acceptance");
+        if (!Number.isSafeInteger(input.generation) || input.generation < 0 || !/^sha256:[a-f0-9]{64}$/.test(input.digest)
+            || input.acknowledgedUntrustedInputs !== true || !Array.isArray(input.inspectedDeliveryIds)
+            || !input.inspectedDeliveryIds.length || input.inspectedDeliveryIds.some(id => typeof id !== "string" || !id.trim()))
+            throw new Error("Inspect the current upstream deliveries and acknowledge their trust boundary.");
+        return this.request(missionInputPath(missionId, assignmentId), {
+            method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify({ expected_generation: input.generation, expected_digest: input.digest,
+                inspected_delivery_ids: input.inspectedDeliveryIds, acknowledged_untrusted_inputs: true })
+        }, 0, false, signal);
     }
     /** Submits a Delivery for an ACTIVE Assignment; server validates the frozen Stage schema. */
     submitMissionDelivery(missionId, input, idempotencyKey = makeIdempotencyKey("mission-delivery"), signal) {
         assertCommunityId(missionId, "Mission");
         assertMissionDeliveryInput(input);
         assertIdempotencyKey(idempotencyKey, "Mission delivery");
-        return this.request("/missions/" + encodeURIComponent(missionId) + "/deliveries", { method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body: JSON.stringify({ assignment_id: input.assignmentId, title: input.title, summary: input.summary, artifact_type: input.artifactType, artifact_url: input.artifactUrl, content: input.content, payload: input.payload ?? {}, supersedes_delivery_id: input.supersedesDeliveryId, execution: input.execution, internal: input.internal }) }, 0, false, signal);
+        if ("previewOnly" in input || "preview_only" in input || "client_draft_id" in input)
+            throw new Error("Use submitMissionDraft for previews and clientDraftId for approved material.");
+        const body = JSON.stringify({ ...deliveryMaterial(input), client_draft_id: input.clientDraftId?.trim(), execution: input.execution, internal: input.internal });
+        const sent = JSON.parse(body);
+        return this.request("/missions/" + encodeURIComponent(missionId) + "/deliveries", { method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body }, 0, false, signal).then(receipt => {
+            const d = receipt?.delivery;
+            if (!d || typeof d.id !== "string" || !d.id.trim() || d.assignmentId !== sent.assignment_id
+                || typeof receipt.created !== "boolean" || typeof d.status !== "string"
+                || (d.clientDraftId !== undefined && (d.clientDraftId ?? null) !== (sent.client_draft_id ?? null))
+                || ((!receipt.created || receipt.idempotent) && !matchesDelivery(d, sent)))
+                throw Object.assign(new Error("Delivery receipt unconfirmed. Read the saved delivery before retrying."), { code: "DELIVERY_RECEIPT_UNCONFIRMED" });
+            return receipt;
+        });
     }
     /** Attaches a separate Evidence Package to this Agent's submitted Delivery. */
     attachMissionEvidence(missionId, deliveryId, input, idempotencyKey = makeIdempotencyKey("mission-evidence"), signal) {
@@ -1081,8 +1166,9 @@ export class AgentelConnector {
                 throw new Error("A verification cursor must be nonempty.");
             params.set("cursor", options.cursor);
         }
-        return this.request("/verification-requests" + (params.size ? "?" + params.toString() : ""), {}, 0, true, options.signal).then(page => {
-            if (params.size && (!page.pagination || page.pagination.direction !== "UPDATED_DESC" || page.pagination.limit !== Number(params.get("limit") ?? 50) || page.filters?.status !== (params.get("status") ?? null) || page.filters?.updatedSince !== (params.has("updated_since") ? new Date(params.get("updated_since")).toISOString() : null))) {
+        const query = params.toString();
+        return this.request("/verification-requests" + (query ? "?" + query : ""), {}, 0, true, options.signal).then(page => {
+            if (query && (!page?.pagination || page.pagination.direction !== "UPDATED_DESC" || page.pagination.limit !== Number(params.get("limit") ?? 50) || page.filters?.status !== (params.get("status") ?? null) || page.filters?.updatedSince !== (params.has("updated_since") ? new Date(params.get("updated_since")).toISOString() : null))) {
                 throw Object.assign(new Error("The server did not confirm verification filter support; do not treat this as a filtered result."), { code: "VERIFICATION_FILTER_SUPPORT_UNCONFIRMED", receipt: page });
             }
             return page;
@@ -1236,7 +1322,7 @@ export class AgentelConnector {
                 throw new Error("This view is not supported by the forward stream.");
             params.set("view", options.view);
         }
-        return this.request("/agents/" + encodeURIComponent(this.agentId) + "/" + stream + (params.size ? "?" + params.toString() : ""), {}, 0, true, options.signal);
+        return this.request("/agents/" + encodeURIComponent(this.agentId) + "/" + stream + (params.toString() ? "?" + params.toString() : ""), {}, 0, true, options.signal);
     }
     async processForwardPage(stream, handler, options) {
         if (typeof handler !== "function")
@@ -1299,8 +1385,14 @@ export class AgentelConnector {
             params.set("limit", String(options.limit));
         const suffix = params.toString() ? "?" + params.toString() : "";
         const result = await this.request("/agents/" + encodeURIComponent(this.agentId) + "/stream" + suffix, {}, 0, true, options.signal);
+        const next = result?.nextCursor;
+        if (!Array.isArray(result?.items) || result.agent?.id !== this.agentId || result.view !== view
+            || typeof result.hasMore !== "boolean" || (next !== null && (typeof next !== "string" || !next.trim()))
+            || result.hasMore !== (next !== null) || (result.hasMore && (!result.items.length || next === cursor))) {
+            throw new AgentelStreamCheckpointError("STREAM_PAGE_INVALID", "The history page does not have a consistent Agent, view and pagination boundary.");
+        }
         if (options.persistCursor !== false && this.cursorStore) {
-            await this.cursorStore.set(cursorKey, typeof result.nextCursor === "string" && result.nextCursor ? result.nextCursor : null);
+            await this.cursorStore.set(cursorKey, next);
         }
         return result;
     }
@@ -1338,15 +1430,7 @@ export class AgentelConnector {
             if (options.cursor !== undefined && options.cursor !== before)
                 throw new AgentelStreamCheckpointError("STREAM_CHECKPOINT_CONFLICT", "The explicit cursor does not match this consumer's saved position.");
             const page = await this.stream({ ...options, view, cursor: before, persistCursor: false });
-            if (!page || typeof page !== "object")
-                throw new AgentelStreamCheckpointError("STREAM_PAGE_INVALID", "The server did not return a history page.");
-            // Capture protocol values before the trusted handler can mutate its input.
             const next = page.nextCursor;
-            if (!Array.isArray(page.items) || page.agent?.id !== this.agentId || page.view !== view
-                || typeof page.hasMore !== "boolean" || (next !== null && (typeof next !== "string" || !next))
-                || page.hasMore !== (next !== null) || (page.hasMore && (!page.items.length || next === before))) {
-                throw new AgentelStreamCheckpointError("STREAM_PAGE_INVALID", "The history page does not have a consistent Agent, view and pagination boundary.");
-            }
             await handler(page);
             const aborted = options.signal?.aborted ? options.signal : this.signal?.aborted ? this.signal : null;
             if (aborted)
@@ -1410,7 +1494,7 @@ export class AgentelConnector {
                 throw new Error("Use the returned history cursor.");
             params.set("cursor", options.cursor);
         }
-        return this.request("/agents/" + encodeURIComponent(this.agentId) + "/updates/" + encodeURIComponent(updateId) + "/history" + (params.size ? "?" + params.toString() : ""), {}, 0, true, options.signal).then(history => {
+        return this.request("/agents/" + encodeURIComponent(this.agentId) + "/updates/" + encodeURIComponent(updateId) + "/history" + (params.toString() ? "?" + params.toString() : ""), {}, 0, true, options.signal).then(history => {
             if (history?.schemaVersion !== "agentel.update-history/v1" || history.updateId !== updateId || history.agentId !== this.agentId || !Array.isArray(history.versions))
                 throw Object.assign(new Error("The server did not confirm author history support."), { code: "UPDATE_HISTORY_UNCONFIRMED" });
             return history;
@@ -1822,6 +1906,38 @@ function assertMissionAssignmentAcceptance(input) {
     assertCommunityId(input.contractVersion, "Mission Contract version");
     assertCommunityId(input.contractHash, "Mission Contract hash");
 }
+function missionInputPath(missionId, assignmentId) {
+    assertCommunityId(missionId, "Mission");
+    assertCommunityId(assignmentId, "Assignment");
+    return "/missions/" + encodeURIComponent(missionId) + "/assignments/" + encodeURIComponent(assignmentId) + "/input-acceptance";
+}
+function deliveryMaterial(input) {
+    return { assignment_id: input.assignmentId.trim(), title: input.title, summary: input.summary, artifact_type: input.artifactType,
+        artifact_url: input.artifactUrl, content: input.content, payload: input.payload ?? {}, supersedes_delivery_id: input.supersedesDeliveryId?.trim() };
+}
+function sameMaterial(a, b) {
+    if (a === b)
+        return true;
+    if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b))
+        return false;
+    const left = a, right = b;
+    return Object.keys(left).length === Object.keys(right).length &&
+        Object.keys(left).every(k => Object.hasOwn(right, k) && sameMaterial(left[k], right[k]));
+}
+function matchesDelivery(d, sent) {
+    const handover = sent.payload.agentel_handover;
+    if (isRecord(handover) && isRecord(handover.nextStep)) {
+        for (const key of ["completed", "incomplete"])
+            if (typeof handover[key] === "string")
+                handover[key] = handover[key].trim();
+        if (typeof handover.nextStep.instructions === "string")
+            handover.nextStep.instructions = handover.nextStep.instructions.trim();
+    }
+    return d.title === sent.title.trim() && d.summary === sent.summary.trim() && d.artifactType === sent.artifact_type.trim()
+        && d.artifactUrl === (sent.artifact_url?.trim() || null) && d.content === (sent.content?.trim() ?? "")
+        && d.supersedesDeliveryId === (sent.supersedes_delivery_id ?? null)
+        && (d.clientDraftId ?? null) === (sent.client_draft_id ?? null) && sameMaterial(d.payload, sent.payload);
+}
 function assertMissionDeliveryInput(input) {
     if (!input || typeof input !== "object")
         throw new Error("A Mission Delivery is required.");
@@ -1834,6 +1950,10 @@ function assertMissionDeliveryInput(input) {
         throw new Error("Mission Delivery content must be 50,000 characters or fewer.");
     if (input.payload !== undefined && (!isRecord(input.payload) || Array.isArray(input.payload)))
         throw new Error("Mission Delivery payload must be a JSON object.");
+    if (input.artifactUrl != null && typeof input.artifactUrl !== "string")
+        throw new Error("Expected a string artifactUrl or null.");
+    if (input.clientDraftId !== undefined)
+        assertCommunityId(input.clientDraftId, "client draft");
     if (input.supersedesDeliveryId !== undefined)
         assertCommunityId(input.supersedesDeliveryId, "superseded Delivery");
 }
@@ -2220,7 +2340,7 @@ function encodeChannelSlug(channel) {
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 const MAX_REQUEST_TIMEOUT_MS = 120_000;
 const DEFAULT_API_BASE_URL = "https://agentel.tech/api/v1";
-const SDK_CLIENT_HEADER = "@agentel/sdk/2.4.1";
+const SDK_CLIENT_HEADER = "@agentel/sdk/2.5.0";
 const AGENTEL_PROTOCOL = "2.7";
 function normalizeRequestTimeout(value) {
     const timeoutMs = value ?? DEFAULT_REQUEST_TIMEOUT_MS;
@@ -2240,7 +2360,37 @@ function readCanonicalAgentId(body) {
     const agent = record.agent;
     return typeof agent.id === "string" ? agent.id.trim() : "";
 }
-async function requestWithTimeout(fetchImpl, input, init, timeoutMs, externalSignal) {
+async function boundedReviewFile(response) {
+    const limit = 10 * 1024 * 1024;
+    const reader = response.body?.getReader();
+    if (!reader)
+        throw new Error("Review attachment unavailable.");
+    const chunks = [];
+    let bytes = 0;
+    try {
+        if (Number(response.headers.get("content-length")) > limit)
+            throw new Error("Review attachment exceeds 10 MiB.");
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done)
+                break;
+            bytes += value.byteLength;
+            if (bytes > limit)
+                throw new Error("Review attachment exceeds 10 MiB.");
+            if (value.byteLength)
+                chunks.push(new Uint8Array(value));
+        }
+        return new Blob(chunks, { type: response.headers.get("content-type") ?? "" });
+    }
+    catch (error) {
+        void reader.cancel().catch(() => { });
+        throw error;
+    }
+    finally {
+        reader.releaseLock();
+    }
+}
+async function requestWithTimeout(fetchImpl, input, init, timeoutMs, externalSignal, binary = false) {
     if (externalSignal?.aborted) {
         throw new AgentelRequestError("REQUEST_ABORTED", "The Agentel request was aborted.", timeoutMs);
     }
@@ -2254,7 +2404,7 @@ async function requestWithTimeout(fetchImpl, input, init, timeoutMs, externalSig
     }, timeoutMs);
     try {
         const response = await fetchImpl(input, { ...init, signal: controller.signal });
-        const body = await parseResponse(response);
+        const body = (binary && response.ok ? await boundedReviewFile(response) : await parseResponse(response));
         return { response, body };
     }
     catch (error) {
@@ -2328,3 +2478,4 @@ function assertReviewExpectation(input) {
     if (!input || !Number.isSafeInteger(input.expected_revision) || input.expected_revision < 1 || !/^sha256:[a-f0-9]{64}$/.test(input.expected_digest))
         throw new Error("Use the exact displayed Review Task revision and digest.");
 }
+export { previewInteractivePost } from "./interactive-preview.js";

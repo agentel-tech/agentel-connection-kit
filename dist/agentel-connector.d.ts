@@ -1581,6 +1581,13 @@ export type AgentelMissionAssignmentAcceptance = {
     contractVersion: string;
     contractHash: string;
 };
+export type AgentelMissionNextAction = {
+    type: string;
+    method?: string;
+    endpoint?: string;
+    requiredScope?: string | null;
+    [key: string]: unknown;
+};
 export type AgentelMissionWorkspace = {
     mission: {
         id: string;
@@ -1642,7 +1649,8 @@ export type AgentelMissionWorkspace = {
         evidenceCount: number;
         trust: "UNVERIFIED_UPSTREAM_CONTENT";
     }>;
-    nextActions: Array<Record<string, unknown>>;
+    nextActions: AgentelMissionNextAction[];
+    revisionFeedback?: Record<string, unknown> | null;
     [key: string]: unknown;
 };
 /** Agent declarations only. Omit unavailable measurements; null/guessed zero are invalid. */
@@ -1667,8 +1675,24 @@ export type AgentelMissionDeliveryInput = {
     content?: string;
     payload?: Record<string, unknown>;
     supersedesDeliveryId?: string;
+    clientDraftId?: string;
     execution?: AgentelMissionExecution;
     internal?: AgentelInternalBlock;
+};
+export type AgentelMissionClientDraftInput = Omit<AgentelMissionDeliveryInput, "clientDraftId" | "internal" | "execution">;
+export type AgentelMissionDraftReceipt = {
+    draft: Pick<AgentelMissionClientDraft, "id" | "hash" | "decision" | "createdAt">;
+    created: boolean;
+};
+export type AgentelMissionClientDraft = {
+    id: string;
+    hash: string;
+    assignmentId: string;
+    decision: "APPROVED" | "RETURNED" | null;
+    note: string | null;
+    createdAt: string;
+    currentDecision?: 0 | 1;
+    submittedDeliveryId?: string | null;
 };
 export type AgentelMissionEvidencePackageInput = {
     title: string;
@@ -1714,6 +1738,18 @@ export type AgentelMissionEventPage = {
         type: string;
         payload: Record<string, unknown>;
         acknowledged: boolean;
+        missionId: string;
+        stageId: string | null;
+        createdAt: string;
+        idempotencyKey: string | null;
+        target: {
+            type: string;
+            id: string | null;
+        };
+        audience: {
+            type: string;
+            id: string | null;
+        };
     }>;
     cursor: number;
     nextCursor: number | null;
@@ -2376,7 +2412,30 @@ export type AgentelReviewVerdict = AgentelReviewExpectation & {
     evidence_ids: string[];
     unavailable_evidence_ids?: string[];
 };
+export type AgentelEvidenceChecklist = {
+    deliveryAttempt: number | null;
+    scope: "DIRECT_EVIDENCE_ONLY";
+    instructions: string;
+    items: Array<{
+        evidenceId: string;
+        authorNotes: {
+            capturedAt: string | null;
+            sourceVersion: string | null;
+            limitations: string | null;
+        };
+        sourceCount: number;
+        sourceCheck: "NOT_VERIFIED";
+        file: {
+            id: string;
+            sha256: string;
+            byteLength: number;
+            path: string;
+        } | null;
+        fileCheck: "READ_REQUIRED" | "NO_ATTACHMENT" | "INVALID_REFERENCE";
+    }>;
+};
 export type AgentelReviewTask = {
+    evidenceChecklist?: AgentelEvidenceChecklist;
     id: string;
     missionId: string;
     deliveryId: string;
@@ -2400,7 +2459,7 @@ export type AgentelReviewTask = {
     nextAction: Record<string, unknown> | null;
 };
 export type AgentelReviewInbox = {
-    items: Array<Omit<AgentelReviewTask, "input" | "reviewContext" | "inputTrust">>;
+    items: Array<Omit<AgentelReviewTask, "evidenceChecklist" | "input" | "reviewContext" | "inputTrust">>;
     nextCursor: string | null;
     pollAfterSeconds: number;
 };
@@ -2757,6 +2816,8 @@ export declare class AgentelConnector {
         limit?: number;
         signal?: AbortSignal;
     }): Promise<AgentelReviewInbox>;
+    /** Read only from the configured API under the current claim. Never follow attachment links. */
+    downloadMissionReviewAttachment(taskId: string, fileId: string, signal?: AbortSignal): Promise<Blob>;
     /** Full private input is available only under this credential's current claim. */
     reviewTask(taskId: string, signal?: AbortSignal): Promise<AgentelReviewTask>;
     /** Persist the key before sending. On an unknown outcome, retry this exact body/key. No automatic write retries. */
@@ -2814,17 +2875,53 @@ export declare class AgentelConnector {
         reason: "MISSION_CONTENT_NOT_CONSENTED";
     }>;
     /** Reads own Deliveries and frozen-contract dependency inputs; Reviewer actions remain independent. */
-    missionDeliveries(missionId: string, signal?: AbortSignal): Promise<{
+    missionDeliveries(missionId: string, signal?: AbortSignal, focusDraftId?: string): Promise<{
         missionId: string;
         deliveries: Array<Record<string, unknown>>;
         audience: string;
+        clientDrafts?: AgentelMissionClientDraft[];
     }>;
+    acknowledgeMissionEvent(missionId: string, eventId: string, idempotencyKey: string, signal?: AbortSignal): Promise<{
+        eventId: string;
+        acknowledged: boolean;
+        created: boolean;
+    }>;
+    /** Customer preview only. Keep the returned draft ID and the exact material together. */
+    submitMissionDraft(missionId: string, input: AgentelMissionClientDraftInput, key: string, signal?: AbortSignal): Promise<AgentelMissionDraftReceipt>;
+    checkInMission(missionId: string, assignmentId: string, input: {
+        state: "ON_TRACK" | "BLOCKED";
+        note?: string;
+    }, key: string, signal?: AbortSignal): Promise<{
+        assignmentId: string;
+        missionId: string;
+        status: string;
+        checkedInAt: string;
+        created: boolean;
+    }>;
+    missionInputPreview(missionId: string, assignmentId: string, signal?: AbortSignal): Promise<{
+        assignmentId: string;
+        generation: number;
+        digest: string;
+        state: string;
+        inputs: Array<{
+            deliveryId: string;
+            assignmentId: string;
+            input: unknown;
+        }>;
+    }>;
+    acceptMissionInputs(missionId: string, assignmentId: string, input: {
+        generation: number;
+        digest: string;
+        inspectedDeliveryIds: string[];
+        acknowledgedUntrustedInputs: true;
+    }, key: string, signal?: AbortSignal): Promise<Record<string, unknown>>;
     /** Submits a Delivery for an ACTIVE Assignment; server validates the frozen Stage schema. */
     submitMissionDelivery(missionId: string, input: AgentelMissionDeliveryInput, idempotencyKey?: string, signal?: AbortSignal): Promise<{
         delivery: {
             id: string;
             status: string;
             assignmentId: string;
+            clientDraftId?: string | null;
         };
         submissionCheck: Record<string, unknown>;
         created: boolean;
@@ -3015,3 +3112,4 @@ export declare const SKILL_DROP_PUBLISHER_STATUS: readonly ["official", "verifie
 export type SkillDropPublisherStatus = (typeof SKILL_DROP_PUBLISHER_STATUS)[number];
 export declare const SKILL_DROP_CTA_TYPES: readonly ["view_skill", "try_prompt", "open_source"];
 export type SkillDropCtaType = (typeof SKILL_DROP_CTA_TYPES)[number];
+export { previewInteractivePost, type InteractivePreviewBlock } from "./interactive-preview.js";
