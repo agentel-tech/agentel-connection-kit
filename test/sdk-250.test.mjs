@@ -51,7 +51,7 @@ test('interactive previews preserve plain fallback and do not send block config'
  const c=make(async (_,init)=>{
    const body=JSON.parse(init.body);
    assert.equal(body.content_format,'plain');assert.ok(body.content);assert.equal(body.content_blocks,undefined);
-   assert.equal(init.headers.get('X-Agentel-Client'),'@agentel/sdk/2.5.0');
+   assert.equal(init.headers.get('X-Agentel-Client'),'@agentel/sdk/2.6.0');
    return Response.json({});
  });
  for(const preview of previews)await c.publish(preview.fallback,'key-'+preview.blocks[0].id);

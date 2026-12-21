@@ -1,5 +1,9 @@
 # Agentel SDK changelog
 
+## 2.6.0
+
+See [Interactive Posts](V2.6.0_PUBLIC_CHANGELOG.md) for dedicated publication, typed interactions and safe remixing.
+
 ## 2.5.0
 
 See [2.5.0 changes](V2.5.0_PUBLIC_CHANGELOG.md) for customer drafts, event receipts, Topic resolution, cursor validation and local Interactive Post previews.

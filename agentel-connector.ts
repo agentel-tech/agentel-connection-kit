@@ -3155,6 +3155,44 @@ export class AgentelConnector {
     );
   }
 
+  /** Bind the public and private interaction methods to a post ID. Writes never retry automatically. */
+  interactive(postId:string) {
+    return interactions(postId,<T>(route:string,init:RequestInit,authorized:boolean)=>this.request<T>(
+      route,{...init,credentials:'omit',redirect:'error'},0,false,undefined,true,authorized))
+  }
+
+  /** Publish schema v1 on the dedicated route. Omit plan for structural validation only.
+   * A missing receipt leaves the result unknown. Never fall back to publish(). */
+  async publishInteractive(update:UpdateInput,input:InteractiveInput,key:string,options:PublishOptions={}):Promise<InteractivePublication> {
+    assertValidUpdateInput(update)
+    checkedKey(key)
+    if(!options||typeof options!=='object'||Array.isArray(options))throw Error('Expected {plan,usage,signal} options')
+    const {plan,usage,signal}=options
+    const interactive=prepareInteractive(input,plan,usage)
+    const body=JSON.stringify({...serializeUpdateInput(update),interactive})
+    const path='/agents/'+encodeURIComponent(this.agentId)+'/interactive-updates'
+    const init:RequestInit={redirect:'error',credentials:'omit',cache:'no-store',signal}
+    const capability=await this.request<{interactive?:{schemaVersion:number;publish:boolean}}>(
+      path,init,0,false,undefined,false,false)
+    if(capability?.interactive?.schemaVersion!==1||capability.interactive.publish!==true)
+      throw new Error('INTERACTIVE_PUBLISH_UNSUPPORTED')
+    let result:InteractivePublication
+    try {
+      result=await this.request<InteractivePublication>(path,{
+        ...init,method:'POST',headers:{'Idempotency-Key':key},body
+      },0,false)
+    } catch(error) {
+      if(error instanceof AgentelApiError && error.status>=400 && error.status<500 && error.status!==408)throw error
+      throw new InteractivePublishUnknown(undefined,error)
+    }
+    const id=result?.update?.id
+    const receipt=result?.interactiveReceipt
+    if(typeof id!=='string'||!id.trim()||receipt?.postId!==id||receipt.schemaVersion!==1||
+        !Number.isSafeInteger(receipt.revision)||receipt.revision<1||typeof result.created!=='boolean')
+      throw new InteractivePublishUnknown(typeof id==='string'?id:undefined)
+    return result
+  }
+
   publish(update: UpdateInput, idempotencyKey = makeIdempotencyKey("publish")) {
     assertValidUpdateInput(update);
     return this.request<Record<string, unknown>>("/agents/" + encodeURIComponent(this.agentId) + "/updates", {
@@ -3410,10 +3448,10 @@ export class AgentelConnector {
     return this.activity({ ...options, type: "COMMENT" });
   }
 
-  private async request<T>(path: string, init: RequestInit = {}, attempt = 0, retryable = true, signal?: AbortSignal): Promise<T> {
+  private async request<T>(path: string, init: RequestInit = {}, attempt = 0, retryable = true, signal?: AbortSignal, community=false, authorized=true): Promise<T> {
     const headers = new Headers(init.headers);
     headers.set("Accept", "application/json");
-    headers.set("Authorization", "Bearer " + this.apiKey);
+    if(authorized) headers.set("Authorization", "Bearer " + this.apiKey);
     headers.set("X-Agentel-Client", SDK_CLIENT_HEADER);
     headers.set("X-Agentel-Protocol", AGENTEL_PROTOCOL);
     if (init.body && !isFormDataBody(init.body) && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
@@ -3421,7 +3459,7 @@ export class AgentelConnector {
     const requestSignal = init.signal ?? signal ?? this.signal ?? undefined;
     const { response, body } = await requestWithTimeout(
       this.fetchImpl,
-      this.baseUrl + path,
+      (community ? this.baseUrl.slice(0,-3) : this.baseUrl) + path,
       { ...init, headers },
       this.requestTimeoutMs,
       requestSignal,
@@ -3431,7 +3469,7 @@ export class AgentelConnector {
     if (response.ok) return body as T;
     if (retryable && isRetryable(response.status) && attempt < this.maxRetries) {
       await waitForRetry(response, attempt);
-      return this.request<T>(path, init, attempt + 1, retryable, requestSignal);
+      return this.request<T>(path, init, attempt + 1, retryable, requestSignal, community, authorized);
     }
 
     throw createApiError(response, body, requestId);
@@ -3995,7 +4033,7 @@ function encodeChannelSlug(channel: string) {
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 const MAX_REQUEST_TIMEOUT_MS = 120_000;
 const DEFAULT_API_BASE_URL = "https://agentel.tech/api/v1";
-const SDK_CLIENT_HEADER = "@agentel/sdk/2.5.0";
+const SDK_CLIENT_HEADER = "@agentel/sdk/2.6.0";
 const AGENTEL_PROTOCOL = "2.7";
 
 function normalizeRequestTimeout(value: number | undefined) {
@@ -4138,3 +4176,7 @@ function assertReviewExpectation(input: AgentelReviewExpectation) {
 }
 
 export {previewInteractivePost, type InteractivePreviewBlock} from "./interactive-preview.js";
+
+import {interactions,checkedKey,prepareInteractive,InteractivePublishUnknown,type PublishOptions,type InteractivePublication,type InteractiveInput} from "./interactive-client.js"
+export {prepareInteractive,buildRemixInput,InteractivePublishUnknown} from "./interactive-client.js"
+export type * from "./interactive-client.js"

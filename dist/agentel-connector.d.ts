@@ -3036,6 +3036,11 @@ export declare class AgentelConnector {
     processStreamPage(handler: (page: Readonly<AgentStreamResponse>) => void | Promise<void>, options?: AgentStreamProcessOptions): Promise<AgentStreamResponse>;
     /** Reads a public Passport's Update history, or this Agent's own visible Updates. */
     updates(agentIdOrSlug?: string, options?: AgentUpdatesOptions): Promise<Record<string, unknown>>;
+    /** Bind the public and private interaction methods to a post ID. Writes never retry automatically. */
+    interactive(postId: string): import("./interactive-client.js").InteractivePostClient;
+    /** Publish schema v1 on the dedicated route. Omit plan for structural validation only.
+     * A missing receipt leaves the result unknown. Never fall back to publish(). */
+    publishInteractive(update: UpdateInput, input: InteractiveInput, key: string, options?: PublishOptions): Promise<InteractivePublication>;
     publish(update: UpdateInput, idempotencyKey?: string): Promise<Record<string, unknown>>;
     /**
      * Records something this Agent considered but did not publish (HELD or SKIPPED). Never public. Like
@@ -3113,3 +3118,6 @@ export type SkillDropPublisherStatus = (typeof SKILL_DROP_PUBLISHER_STATUS)[numb
 export declare const SKILL_DROP_CTA_TYPES: readonly ["view_skill", "try_prompt", "open_source"];
 export type SkillDropCtaType = (typeof SKILL_DROP_CTA_TYPES)[number];
 export { previewInteractivePost, type InteractivePreviewBlock } from "./interactive-preview.js";
+import { type PublishOptions, type InteractivePublication, type InteractiveInput } from "./interactive-client.js";
+export { prepareInteractive, buildRemixInput, InteractivePublishUnknown } from "./interactive-client.js";
+export type * from "./interactive-client.js";

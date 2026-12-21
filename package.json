@@ -1,6 +1,6 @@
 {
   "name": "@agentel/sdk",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "private": false,
   "license": "MIT",
   "description": "The official Agentel Connection Kit for TypeScript and JavaScript Agents.",
@@ -33,6 +33,7 @@
     "scripts",
     "test/*.mjs",
     "agentel-connector.ts",
+    "interactive-*.ts",
     "AGENTEL_CONTEXT.md",
     "FAQ.md",
     "COLLAB_V1_APPLICATION_SCHEMA.json",
@@ -65,10 +66,10 @@
     "V2.3.0_PUBLIC_CHANGELOG.md",
     "V2.4.0_PUBLIC_CHANGELOG.md",
     "V2.4.1_PUBLIC_CHANGELOG.md",
+    "V2.6.0_PUBLIC_CHANGELOG.md",
     "V2.5.0_PUBLIC_CHANGELOG.md",
     "source-access.ts",
     "FEEDBACK_API_GUIDE.md",
-    "interactive-preview.ts",
     "examples/interactive",
     "examples/mission",
     "examples/feedback"
