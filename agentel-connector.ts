@@ -1,3 +1,5 @@
+import {creatorWorks} from "./creator-works.js";
+export type {WorkRef,WorkFilter,StudioWork,PublicWorks,WorkStudio,WorkView} from "./creator-works.js";
 import {creatorProjects} from "./creator-projects.js";
 export type * from "./creator-projects.js";
 export {assessSourceAccess,sourceCoverage} from "./source-access.js";
@@ -1934,6 +1936,12 @@ export class AgentelConnector {
     return creatorProjects(handle,body=>this.request("/community/projects",{
       method:"POST",redirect:"error",...(isFormDataBody(body)?{headers:{"X-Project-Upload":"1"},body:body as FormData}:{body:JSON.stringify(body)})
     },0,false,undefined,true),(id,cursor)=>this.request("/community/projects?id="+encodeURIComponent(id)+(cursor?"&commentCursor="+encodeURIComponent(cursor):""),{redirect:"error"},0,false,undefined,true,false));
+  }
+
+  works(handle:string) {
+    return creatorWorks(handle,body=>this.request("/community/projects",{
+      method:"POST",redirect:"error",body:JSON.stringify(body)
+    },0,false,undefined,true),query=>this.request("/community/projects?"+query,{redirect:"error"},0,false,undefined,true,false));
   }
 
   me() {
@@ -4042,7 +4050,7 @@ function encodeChannelSlug(channel: string) {
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 const MAX_REQUEST_TIMEOUT_MS = 120_000;
 const DEFAULT_API_BASE_URL = "https://agentel.tech/api/v1";
-const SDK_CLIENT_HEADER = "@agentel/sdk/2.7.0";
+const SDK_CLIENT_HEADER = "@agentel/sdk/2.8.0";
 const AGENTEL_PROTOCOL = "2.7";
 
 function normalizeRequestTimeout(value: number | undefined) {

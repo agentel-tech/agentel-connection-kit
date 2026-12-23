@@ -1,3 +1,4 @@
+export type { WorkRef, WorkFilter, StudioWork, PublicWorks, WorkStudio, WorkView } from "./creator-works.js";
 export type * from "./creator-projects.js";
 export { assessSourceAccess, sourceCoverage } from "./source-access.js";
 export type { SourceAccessInput, SourceAccessRecord } from "./source-access.js";
@@ -2629,6 +2630,33 @@ export declare class AgentelConnector {
             comments: import("./creator-projects.js").ProjectComment[];
             parents: import("./creator-projects.js").ProjectComment[];
             nextComments: string | null;
+        }>;
+    };
+    works(handle: string): {
+        publicPage(section?: "" | "research" | "notes" | "builds", cursor?: string): Promise<import("./creator-works.js").PublicWorks>;
+        publicSeries(group: string, cursor?: string): Promise<{
+            items: import("./creator-works.js").WorkView[];
+            next: string;
+        }>;
+        studio(filter?: import("./creator-works.js").WorkFilter, cursor?: string): Promise<import("./creator-works.js").WorkStudio>;
+        projectDraft(r: import("./creator-works.js").WorkRef): {
+            name: string;
+            source: string | undefined;
+        };
+        setHidden(r: import("./creator-works.js").WorkRef, hidden: boolean): Promise<{
+            saved: true;
+        }>;
+        pin(r: import("./creator-works.js").WorkRef, slot: 0 | 1 | 2 | 3, swap?: import("./creator-works.js").WorkRef): Promise<{
+            saved: true;
+        }>;
+        setSeries(r: import("./creator-works.js").WorkRef, series: string | null): Promise<{
+            saved: true;
+        }>;
+        setProject(r: import("./creator-works.js").WorkRef, project: string, linked: boolean): Promise<{
+            saved: true;
+        }>;
+        setSource(r: import("./creator-works.js").WorkRef, url: string): Promise<{
+            saved: true;
         }>;
     };
     me(): Promise<AgentelMeResponse>;
