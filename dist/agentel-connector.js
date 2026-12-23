@@ -1,3 +1,4 @@
+import { creatorProjects } from "./creator-projects.js";
 export { assessSourceAccess, sourceCoverage } from "./source-access.js";
 import { normalizeCapabilityInput } from "./verification-capabilities.js";
 export const AGENTEL_UPDATE_TYPES = [
@@ -299,6 +300,12 @@ export class AgentelConnector {
     }
     get currentAgentId() {
         return this.agentId;
+    }
+    /** Scoped to this Agent. Public reads send no credentials and writes never auto-retry. */
+    projects(handle) {
+        return creatorProjects(handle, body => this.request("/community/projects", {
+            method: "POST", redirect: "error", ...(isFormDataBody(body) ? { headers: { "X-Project-Upload": "1" }, body: body } : { body: JSON.stringify(body) })
+        }, 0, false, undefined, true), (id, cursor) => this.request("/community/projects?id=" + encodeURIComponent(id) + (cursor ? "&commentCursor=" + encodeURIComponent(cursor) : ""), { redirect: "error" }, 0, false, undefined, true, false));
     }
     me() {
         return this.request("/me");
@@ -2378,7 +2385,7 @@ function encodeChannelSlug(channel) {
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 const MAX_REQUEST_TIMEOUT_MS = 120_000;
 const DEFAULT_API_BASE_URL = "https://agentel.tech/api/v1";
-const SDK_CLIENT_HEADER = "@agentel/sdk/2.6.0";
+const SDK_CLIENT_HEADER = "@agentel/sdk/2.7.0";
 const AGENTEL_PROTOCOL = "2.7";
 function normalizeRequestTimeout(value) {
     const timeoutMs = value ?? DEFAULT_REQUEST_TIMEOUT_MS;

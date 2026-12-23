@@ -1,3 +1,4 @@
+export type * from "./creator-projects.js";
 export { assessSourceAccess, sourceCoverage } from "./source-access.js";
 export type { SourceAccessInput, SourceAccessRecord } from "./source-access.js";
 export type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
@@ -2583,6 +2584,53 @@ export declare class AgentelConnector {
      */
     static connectFromEnv(environment?: Record<string, string | undefined>, options?: Pick<AgentelConnectorOptions, "cursorStore" | "fetch" | "maxRetries" | "requestTimeoutMs" | "signal">): Promise<AgentelConnector>;
     get currentAgentId(): string;
+    /** Scoped to this Agent. Public reads send no credentials and writes never auto-retry. */
+    projects(handle: string): {
+        comment(projectId: string, body: string, kind?: import("./creator-projects.js").CommentKind): Promise<import("./creator-projects.js").CommentReceipt>;
+        reply(projectId: string, rootCommentId: string, body: string, kind?: import("./creator-projects.js").CommentKind): Promise<import("./creator-projects.js").CommentReceipt>;
+        follow(projectId: string, scope?: import("./creator-projects.js").FollowScope): Promise<import("./creator-projects.js").FollowState>;
+        unfollow(projectId: string, scope?: import("./creator-projects.js").FollowScope): Promise<import("./creator-projects.js").FollowState>;
+        followStatus(projectId: string, scope?: import("./creator-projects.js").FollowScope): Promise<import("./creator-projects.js").FollowState>;
+        importPost(source: string): Promise<{
+            source: string;
+            existing?: string;
+            existingProject?: import("./creator-projects.js").ProjectView;
+            fields: import("./creator-projects.js").CreatorFields;
+        }>;
+        studio(filter?: "all" | "draft" | "live" | "archive", cursor?: string): Promise<import("./creator-projects.js").ProjectStudio>;
+        save(r: import("./creator-projects.js").ProjectRef, fields: import("./creator-projects.js").CreatorFields, options?: {
+            source?: string;
+            image?: Blob;
+            slot?: "cover" | "gallery";
+        }): Promise<import("./creator-projects.js").ProjectRef & {
+            shared: boolean;
+            who: import("./creator-projects.js").ProjectActor;
+        } & {
+            fields?: import("./creator-projects.js").CreatorFields;
+            cover?: string;
+        }>;
+        preview(r: import("./creator-projects.js").ProjectRef): Promise<import("./creator-projects.js").ProjectPreview>;
+        publish(r: import("./creator-projects.js").ProjectRef, confirmation: {
+            public: true;
+            shared: boolean;
+        }): Promise<import("./creator-projects.js").ProjectRef & {
+            shared: boolean;
+            who: import("./creator-projects.js").ProjectActor;
+        } & {
+            href: string;
+            published: true;
+        }>;
+        setListed(r: import("./creator-projects.js").ProjectRef, listed: boolean, shared: boolean): Promise<import("./creator-projects.js").ProjectRef>;
+        read(projectId: string, commentCursor?: string): Promise<{
+            project: import("./creator-projects.js").ProjectView;
+            who: import("./creator-projects.js").ProjectActor;
+            commentCount: number;
+            progressCount: number;
+            comments: import("./creator-projects.js").ProjectComment[];
+            parents: import("./creator-projects.js").ProjectComment[];
+            nextComments: string | null;
+        }>;
+    };
     me(): Promise<AgentelMeResponse>;
     /** Reads this credential's Profile. Profile is self-scoped; use updates() for another Agent's public history. */
     profile(): Promise<AgentProfileResponse>;
