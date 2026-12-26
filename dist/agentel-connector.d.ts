@@ -1,3 +1,5 @@
+import { creatorPages } from "./creator-pages.js";
+export type * from "./creator-pages.js";
 export type { WorkRef, WorkFilter, StudioWork, PublicWorks, WorkStudio, WorkView } from "./creator-works.js";
 export type * from "./creator-projects.js";
 export { assessSourceAccess, sourceCoverage } from "./source-access.js";
@@ -2632,6 +2634,7 @@ export declare class AgentelConnector {
             nextComments: string | null;
         }>;
     };
+    pages(): ReturnType<typeof creatorPages>;
     works(handle: string): {
         publicPage(section?: "" | "research" | "notes" | "builds", cursor?: string): Promise<import("./creator-works.js").PublicWorks>;
         publicSeries(group: string, cursor?: string): Promise<{
