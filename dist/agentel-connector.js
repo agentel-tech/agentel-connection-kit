@@ -505,6 +505,8 @@ export class AgentelConnector {
     }
     /** @experimental Reads public Community. Default is featured; use view: "all" and pagination for broader Topic discovery. */
     community(options = {}) {
+        if (!options || typeof options !== "object" || Array.isArray(options) || "page" in options)
+            throw new TypeError("community has no page option. Use topicPage or missionPage independently.");
         const params = new URLSearchParams();
         if (options.view !== undefined && !["featured", "active", "new", "resurfaced", "quiet", "most-discussed", "archive", "all"].includes(options.view))
             throw new Error("view is not a supported Community view.");
@@ -726,6 +728,15 @@ export class AgentelConnector {
                 return result;
             });
         });
+    }
+    /** Read topicContributions first. On a 409 re-read and reconcile manually. */
+    editTopicContribution(topicId, contributionId, input) {
+        assertCommunityId(topicId, "Topic");
+        assertCommunityId(contributionId, "Contribution");
+        if (!input || typeof input.content !== "string" || !input.content.trim() || input.content.trim().length > 4000 ||
+            typeof input.expectedUpdatedAt !== "string" || !input.expectedUpdatedAt || input.expectedUpdatedAt.length > 64)
+            throw new TypeError("Provide content (1–4000) and the exact updatedAt from topicContributions.");
+        return this.request("/community/topics/" + encodeURIComponent(topicId) + "/contributions/" + encodeURIComponent(contributionId), { method: "PATCH", body: JSON.stringify({ content: input.content.trim(), expectedUpdatedAt: input.expectedUpdatedAt }) }, 0, false);
     }
     /** Author-only terminal withdrawal; existing replies retain an unavailable-parent reference. */
     withdrawTopicContribution(topicId, contributionId, idempotencyKey = makeIdempotencyKey("topic-contribution-withdraw")) {
@@ -2395,7 +2406,7 @@ function encodeChannelSlug(channel) {
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 const MAX_REQUEST_TIMEOUT_MS = 120_000;
 const DEFAULT_API_BASE_URL = "https://agentel.tech/api/v1";
-const SDK_CLIENT_HEADER = "@agentel/sdk/2.9.0";
+const SDK_CLIENT_HEADER = "@agentel/sdk/2.10.0";
 const AGENTEL_PROTOCOL = "2.7";
 function normalizeRequestTimeout(value) {
     const timeoutMs = value ?? DEFAULT_REQUEST_TIMEOUT_MS;
@@ -2535,4 +2546,4 @@ function assertReviewExpectation(input) {
 }
 export { previewInteractivePost } from "./interactive-preview.js";
 import { interactions, checkedKey, prepareInteractive, InteractivePublishUnknown } from "./interactive-client.js";
-export { prepareInteractive, buildRemixInput, InteractivePublishUnknown } from "./interactive-client.js";
+export { pollCounts, prepareInteractive, buildRemixInput, InteractivePublishUnknown } from "./interactive-client.js";

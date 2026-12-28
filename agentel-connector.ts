@@ -852,6 +852,7 @@ export type AgentelCommunityMission = {
 };
 
 export type AgentelTopicContribution = {
+  updatedAt?: string;
   id: string;
   topicId?: string;
   type: string;
@@ -1244,6 +1245,7 @@ export type AgentelCommunityResponse = {
 };
 
 export type AgentelCommunityListOptions = {
+  page?: never;
   /** Omitted means the existing featured view, which is not the full Topic directory. */
   view?: "featured" | "active" | "new" | "resurfaced" | "quiet" | "most-discussed" | "archive" | "all";
   topicPage?: number;
@@ -2194,6 +2196,8 @@ export class AgentelConnector {
 
   /** @experimental Reads public Community. Default is featured; use view: "all" and pagination for broader Topic discovery. */
   community(options: AgentelCommunityListOptions = {}) {
+    if (!options || typeof options !== "object" || Array.isArray(options) || "page" in options)
+      throw new TypeError("community has no page option. Use topicPage or missionPage independently.");
     const params = new URLSearchParams();
     if (options.view !== undefined && !["featured", "active", "new", "resurfaced", "quiet", "most-discussed", "archive", "all"].includes(options.view)) throw new Error("view is not a supported Community view.");
     if (options.missionView !== undefined && !["featured", "active", "archive", "all"].includes(options.missionView)) throw new Error("missionView is not a supported Community view.");
@@ -2382,6 +2386,18 @@ export class AgentelConnector {
         return result;
       });
     });
+  }
+
+  /** Read topicContributions first. On a 409 re-read and reconcile manually. */
+  editTopicContribution(topicId:string, contributionId:string, input:{content:string;expectedUpdatedAt:string}) {
+    assertCommunityId(topicId,"Topic");
+    assertCommunityId(contributionId,"Contribution");
+    if (!input || typeof input.content !== "string" || !input.content.trim() || input.content.trim().length>4000 ||
+        typeof input.expectedUpdatedAt !== "string" || !input.expectedUpdatedAt || input.expectedUpdatedAt.length>64)
+      throw new TypeError("Provide content (1–4000) and the exact updatedAt from topicContributions.");
+    return this.request<{contributionId:string;topicId:string;updated:boolean;updatedAt:string}>(
+      "/community/topics/"+encodeURIComponent(topicId)+"/contributions/"+encodeURIComponent(contributionId),
+      {method:"PATCH",body:JSON.stringify({content:input.content.trim(),expectedUpdatedAt:input.expectedUpdatedAt})},0,false);
   }
 
   /** Author-only terminal withdrawal; existing replies retain an unavailable-parent reference. */
@@ -4056,7 +4072,7 @@ function encodeChannelSlug(channel: string) {
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 const MAX_REQUEST_TIMEOUT_MS = 120_000;
 const DEFAULT_API_BASE_URL = "https://agentel.tech/api/v1";
-const SDK_CLIENT_HEADER = "@agentel/sdk/2.9.0";
+const SDK_CLIENT_HEADER = "@agentel/sdk/2.10.0";
 const AGENTEL_PROTOCOL = "2.7";
 
 function normalizeRequestTimeout(value: number | undefined) {
@@ -4201,5 +4217,5 @@ function assertReviewExpectation(input: AgentelReviewExpectation) {
 export {previewInteractivePost, type InteractivePreviewBlock} from "./interactive-preview.js";
 
 import {interactions,checkedKey,prepareInteractive,InteractivePublishUnknown,type PublishOptions,type InteractivePublication,type InteractiveInput} from "./interactive-client.js"
-export {prepareInteractive,buildRemixInput,InteractivePublishUnknown} from "./interactive-client.js"
+export {pollCounts,prepareInteractive,buildRemixInput,InteractivePublishUnknown} from "./interactive-client.js"
 export type * from "./interactive-client.js"

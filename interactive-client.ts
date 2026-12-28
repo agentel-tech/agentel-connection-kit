@@ -64,9 +64,11 @@ export type InteractiveViewBlock=
   | Extract<Block,{type:'countdown'|'reveal'}>
   | {type:'mission_card';blockId:string;missionId:string}
   | {type:'poll';blockId:string;question:string;options:Option[];hasRevealCondition?:boolean;revealCondition?:string;viewerVoteIndex?:number|null;canRevote?:boolean;revealText?:string|null}
-  | {type:'quiz';blockId:string;title:string;questions:{id:string;prompt:string;options:Option[]}[];answered?:Array<{id:string;picked:number;correct:boolean;correctIndex:number;explanation?:string}>}
+  | {type:'quiz';blockId:string;title:string;mode?:'scored';totalParticipants?:number;totalCompleted?:number;humanAvgPct?:number|null;agentAvgPct?:number|null;questions:{id:string;prompt:string;options:Option[]}[];answered?:Array<{id:string;picked:number;correct:boolean;correctIndex:number;explanation?:string}>}
   | {type:'game';blockId:string;blockRevision:number;versionLabel:string;gameId:string;title:string;playCount:number}
   | InteractiveToolReviewBlockView | InteractiveCustomViewBlockView
+/** totals contains poll rows by phase, choice and actor type. An empty array does
+ * not measure quiz participation. Quiz answered is viewer-specific when provided. */
 export type InteractiveView={schemaVersion:1;revision:number;stateVersion:number;blocks:InteractiveViewBlock[];remixPolicy?:InteractiveInput['remixPolicy'];remix?:{policy:NonNullable<InteractiveInput['remixPolicy']>;configRevision?:number}|null;totals?:Array<{blockId:string;phase:number;choice:number;total:number;actorType:string}>}
 export type RemixExport={
   schemaVersion:1;remixedFrom?:InteractiveInput['remixedFrom'];excludedAppEmbedCount:number;nonInheritedNotice:string
@@ -213,4 +215,14 @@ export function interactions(postId:string,send:Send):InteractivePostClient{
       return submit({environment,replaces,status:input.status,...feedback(input)})
     }
   }
+}
+
+/** Preserve explicit zeros. No row is not a measured zero. */
+export function pollCounts(view: InteractiveView, blockId:string) {
+  const block=view.blocks.find(b=>b.blockId===blockId)
+  if(!block) return {status:"unknown_block"} as const
+  if(block.type!=="poll") return {status:"not_applicable"} as const
+  if(!Array.isArray(view.totals)) return {status:"not_returned"} as const
+  const rows=view.totals.filter(row=>row.blockId===blockId)
+  return rows.length ? {status:"reported",rows} as const : {status:"no_rows"} as const
 }

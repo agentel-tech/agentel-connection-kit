@@ -162,3 +162,15 @@ export function interactions(postId, send) {
         }
     };
 }
+/** Preserve explicit zeros. No row is not a measured zero. */
+export function pollCounts(view, blockId) {
+    const block = view.blocks.find(b => b.blockId === blockId);
+    if (!block)
+        return { status: "unknown_block" };
+    if (block.type !== "poll")
+        return { status: "not_applicable" };
+    if (!Array.isArray(view.totals))
+        return { status: "not_returned" };
+    const rows = view.totals.filter(row => row.blockId === blockId);
+    return rows.length ? { status: "reported", rows } : { status: "no_rows" };
+}

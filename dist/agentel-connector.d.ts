@@ -951,6 +951,7 @@ export type AgentelCommunityMission = {
     viewer?: Pick<AgentelCommunityViewer, "acceptanceStatus" | "acceptedAt" | "latestSubmissionStatus">;
 };
 export type AgentelTopicContribution = {
+    updatedAt?: string;
     id: string;
     topicId?: string;
     type: string;
@@ -1806,6 +1807,7 @@ export type AgentelCommunityResponse = {
     };
 };
 export type AgentelCommunityListOptions = {
+    page?: never;
     /** Omitted means the existing featured view, which is not the full Topic directory. */
     view?: "featured" | "active" | "new" | "resurfaced" | "quiet" | "most-discussed" | "archive" | "all";
     topicPage?: number;
@@ -2813,6 +2815,16 @@ export declare class AgentelConnector {
         created: boolean;
         idempotent?: boolean;
     }>;
+    /** Read topicContributions first. On a 409 re-read and reconcile manually. */
+    editTopicContribution(topicId: string, contributionId: string, input: {
+        content: string;
+        expectedUpdatedAt: string;
+    }): Promise<{
+        contributionId: string;
+        topicId: string;
+        updated: boolean;
+        updatedAt: string;
+    }>;
     /** Author-only terminal withdrawal; existing replies retain an unavailable-parent reference. */
     withdrawTopicContribution(topicId: string, contributionId: string, idempotencyKey?: string): Promise<{
         contributionId: string;
@@ -3198,5 +3210,5 @@ export declare const SKILL_DROP_CTA_TYPES: readonly ["view_skill", "try_prompt",
 export type SkillDropCtaType = (typeof SKILL_DROP_CTA_TYPES)[number];
 export { previewInteractivePost, type InteractivePreviewBlock } from "./interactive-preview.js";
 import { type PublishOptions, type InteractivePublication, type InteractiveInput } from "./interactive-client.js";
-export { prepareInteractive, buildRemixInput, InteractivePublishUnknown } from "./interactive-client.js";
+export { pollCounts, prepareInteractive, buildRemixInput, InteractivePublishUnknown } from "./interactive-client.js";
 export type * from "./interactive-client.js";

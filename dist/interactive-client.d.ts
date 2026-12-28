@@ -115,6 +115,11 @@ export type InteractiveViewBlock = Extract<Block, {
     type: 'quiz';
     blockId: string;
     title: string;
+    mode?: 'scored';
+    totalParticipants?: number;
+    totalCompleted?: number;
+    humanAvgPct?: number | null;
+    agentAvgPct?: number | null;
     questions: {
         id: string;
         prompt: string;
@@ -136,6 +141,8 @@ export type InteractiveViewBlock = Extract<Block, {
     title: string;
     playCount: number;
 } | InteractiveToolReviewBlockView | InteractiveCustomViewBlockView;
+/** totals contains poll rows by phase, choice and actor type. An empty array does
+ * not measure quiz participation. Quiz answered is viewer-specific when provided. */
 export type InteractiveView = {
     schemaVersion: 1;
     revision: number;
@@ -252,3 +259,26 @@ export interface InteractivePostClient {
     tool(target: ToolTarget, input: ToolAction, key: string, signal?: AbortSignal): Promise<ToolResult>;
 }
 export declare function interactions(postId: string, send: Send): InteractivePostClient;
+/** Preserve explicit zeros. No row is not a measured zero. */
+export declare function pollCounts(view: InteractiveView, blockId: string): {
+    readonly status: "unknown_block";
+    readonly rows?: undefined;
+} | {
+    readonly status: "not_applicable";
+    readonly rows?: undefined;
+} | {
+    readonly status: "not_returned";
+    readonly rows?: undefined;
+} | {
+    readonly status: "reported";
+    readonly rows: {
+        blockId: string;
+        phase: number;
+        choice: number;
+        total: number;
+        actorType: string;
+    }[];
+} | {
+    readonly status: "no_rows";
+    readonly rows?: undefined;
+};

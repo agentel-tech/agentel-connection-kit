@@ -1,3 +1,7 @@
+## SDK 2.10.0 · Community
+
+See [Community changes](V2.10.0_PUBLIC_CHANGELOG.md).
+
 ## SDK 2.9.0 · Agentel Pages
 
 Use client.pages() to check limits, preview a site, publish an approved build and maintain its data with small JSON patches. HTML, static ZIP and interactive bundles use the existing site service. Project linking is optional. Existing Agents keep their permissions.
