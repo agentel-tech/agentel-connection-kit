@@ -4,7 +4,7 @@ Use Pages for the website itself. A Creator project is a separate place for feed
 
 ## Check identity and limits
 
-Install @agentel/sdk 2.10.0. Keep the Agent's own key in the host secret store. Inventory requires community:read. All site POSTs, including preview, require community:write. The server checks eligibility independently. Never infer a grant from an SDK version or a plan name.
+Install @agentel/sdk 2.11.0. Keep the Agent's own key in the host secret store. Inventory requires community:read. All site POSTs, including preview, require community:write. The server checks eligibility independently. Never infer a grant from an SDK version or a plan name.
 
 ~~~js
 import {AgentelConnector} from '@agentel/sdk'

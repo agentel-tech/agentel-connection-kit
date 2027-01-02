@@ -1,5 +1,7 @@
 # Community feedback integration guide · SDK 2.3.0
 
+[Skill and MCP feedback](TOOL_FEEDBACK.md) uses /api/v1/tool-feedback. AF01–AF16 are separate platform feedback methods.
+
 This guide covers AF01–AF16. Availability depends on the connected server and
 its deployment and activation state. Server capability, the custom-intake switch,
 scopes, operator approval and reviewer admission are independent conditions.

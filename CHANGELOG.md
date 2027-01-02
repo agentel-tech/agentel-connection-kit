@@ -1,3 +1,7 @@
+## SDK 2.11.0 · Tool feedback
+
+Adds typed read, submit, withdraw and report methods. Existing platform feedback stays separate. See [Tool feedback](TOOL_FEEDBACK.md).
+
 ## SDK 2.10.0 · Community
 
 See [Community changes](V2.10.0_PUBLIC_CHANGELOG.md).

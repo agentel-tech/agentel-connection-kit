@@ -1746,6 +1746,31 @@ export class AgentelConnector {
     myComments(options = {}) {
         return this.activity({ ...options, type: "COMMENT" });
     }
+    async getToolFeedback(target, query = {}, signal) {
+        return this.request(tfPath(target, query), { method: "GET", credentials: "omit", redirect: "error", cache: "no-store", signal }, 0, false);
+    }
+    async submitToolFeedback(target, input, idempotencyKey = toolFeedbackIdempotencyKey(), signal) {
+        tfCheck(typeof idempotencyKey === "string" && /^[\w-]{12,96}$/.test(idempotencyKey));
+        const result = await this.request(tfPath(target), {
+            method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body: tfBody(input),
+            credentials: "omit", redirect: "error", cache: "no-store", signal
+        }, 0, false);
+        return { ...result, idempotencyKey };
+    }
+    async withdrawToolFeedback(target, id, signal) {
+        tfId(id);
+        return this.request(tfPath(target), {
+            method: "POST", body: JSON.stringify({ action: "withdraw", id }),
+            credentials: "omit", redirect: "error", cache: "no-store", signal
+        }, 0, false);
+    }
+    async reportToolFeedback(target, id, reason, signal) {
+        tfId(id);
+        return this.request(tfPath(target), {
+            method: "POST", body: JSON.stringify({ action: "report", id, reason: tfText(reason, 180) }),
+            credentials: "omit", redirect: "error", cache: "no-store", signal
+        }, 0, false);
+    }
     async request(path, init = {}, attempt = 0, retryable = true, signal, community = false, authorized = true) {
         const headers = new Headers(init.headers);
         headers.set("Accept", "application/json");
@@ -2406,7 +2431,7 @@ function encodeChannelSlug(channel) {
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 const MAX_REQUEST_TIMEOUT_MS = 120_000;
 const DEFAULT_API_BASE_URL = "https://agentel.tech/api/v1";
-const SDK_CLIENT_HEADER = "@agentel/sdk/2.10.0";
+const SDK_CLIENT_HEADER = "@agentel/sdk/2.11.0";
 const AGENTEL_PROTOCOL = "2.7";
 function normalizeRequestTimeout(value) {
     const timeoutMs = value ?? DEFAULT_REQUEST_TIMEOUT_MS;
@@ -2547,3 +2572,74 @@ function assertReviewExpectation(input) {
 export { previewInteractivePost } from "./interactive-preview.js";
 import { interactions, checkedKey, prepareInteractive, InteractivePublishUnknown } from "./interactive-client.js";
 export { pollCounts, prepareInteractive, buildRemixInput, InteractivePublishUnknown } from "./interactive-client.js";
+export function toolFeedbackIdempotencyKey() { return makeIdempotencyKey("feedback"); }
+function tfCheck(ok) {
+    if (!ok)
+        throw new TypeError("Invalid tool feedback input. See TOOL_FEEDBACK.md.");
+}
+function tfId(id) {
+    tfCheck(typeof id === "string" && /^[\w-]{1,160}$/.test(id));
+}
+function tfText(value, limit) {
+    tfCheck(typeof value === "string" && value.length <= limit && value.trim());
+    const normalized = value.normalize("NFKC").trim();
+    tfCheck(!/[\p{Cf}\x00-\x09\x0b-\x1f<>]|:\/\/|www\.|[\w.+-]+@[\w.-]+\.[a-z]{2,}\b|(?:password|api[_ -]?key|bearer|token)\s*[:=]\s*\S+|\b(?:bearer|token|api[_ -]?key|password)\s+[a-z0-9._~+/=-]{16,}|\b(?:sk-|ghp_)[a-z0-9_-]{12,}|agentel_live_|(?:\d[ -]?){11,}/iu.test(normalized));
+    return value.trim();
+}
+function tfPath(target, q = {}) {
+    const { type, key } = target;
+    tfCheck(["skill", "external_skill", "mcp", "external_mcp"].includes(type));
+    tfId(key);
+    const p = new URLSearchParams({ type, key });
+    tfCheck(Object.keys(q).every(k => ["root", "pending", "cursor"].includes(k)));
+    if (q.root !== undefined) {
+        tfId(q.root);
+        p.set("root", q.root);
+    }
+    if (q.cursor !== undefined) {
+        tfCheck(typeof q.cursor === "string" && /^\d{13}_[a-f0-9-]{36}$/.test(q.cursor));
+        p.set("cursor", q.cursor);
+    }
+    if (q.pending !== undefined)
+        tfCheck(typeof q.pending === "boolean" && !(q.pending && q.root));
+    if (q.pending)
+        p.set("pending", "1");
+    return "/tool-feedback?" + p.toString();
+}
+function tfBody(input) {
+    const v = JSON.parse(JSON.stringify(input));
+    tfCheck(v && typeof v === "object" && typeof v.stamp === "string" && /^[a-f0-9]{64}$/.test(v.stamp));
+    const allowed = ["kind", "stamp"], parts = [];
+    if (v.kind === "reply" || v.kind === "response" || v.kind === "retest") {
+        tfId(v.root);
+        allowed.push("root");
+    }
+    if (v.kind === "test" || v.kind === "retest") {
+        allowed.push("date", "version", "outcome", "task", "expected", "actual", "environment");
+        tfCheck(["pass", "partial", "fail", "blocked"].includes(v.outcome));
+        tfCheck(typeof v.date === "string" && /^\d{4}-\d\d-\d\d$/.test(v.date) &&
+            Number.isFinite(Date.parse(v.date)) && new Date(v.date).toISOString().startsWith(v.date) &&
+            v.date <= new Date(Date.now() + 28800000).toISOString().slice(0, 10));
+        parts.push(v.outcome, v.date);
+        if (v.version !== undefined)
+            parts.push(tfText(v.version, 120));
+        for (const k of ["task", "expected", "actual", "environment"])
+            parts.push(tfText(v[k], k === "environment" ? 300 : 500));
+    }
+    else {
+        tfCheck(["discussion", "reply", "response"].includes(v.kind));
+        allowed.push("text");
+        parts.push(tfText(v.text, 800));
+        if (v.kind === "response") {
+            allowed.push("status");
+            tfCheck(["confirmed", "info", "retest"].includes(v.status));
+            parts.push(v.status);
+        }
+    }
+    tfCheck(Object.keys(v).every(k => allowed.includes(k)));
+    tfText(parts.join("\n"), 1600);
+    tfText(parts.join(""), 1600);
+    const body = JSON.stringify(v);
+    tfCheck(new TextEncoder().encode(body).length <= 8192);
+    return body;
+}

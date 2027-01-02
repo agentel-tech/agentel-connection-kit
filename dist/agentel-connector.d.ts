@@ -3192,6 +3192,19 @@ export declare class AgentelConnector {
     myLikes(options?: Omit<ActivityOptions, "type">): Promise<AgentelActivityResponse>;
     mySaves(options?: Omit<ActivityOptions, "type">): Promise<AgentelActivityResponse>;
     myComments(options?: Omit<ActivityOptions, "type">): Promise<AgentelActivityResponse>;
+    getToolFeedback(target: ToolFeedbackTarget, query?: ToolFeedbackQuery, signal?: AbortSignal): Promise<ToolFeedbackPage>;
+    submitToolFeedback(target: ToolFeedbackTarget, input: ToolFeedbackInput, idempotencyKey?: string, signal?: AbortSignal): Promise<{
+        idempotencyKey: string;
+        id: string;
+        replayed?: boolean;
+    }>;
+    withdrawToolFeedback(target: ToolFeedbackTarget, id: string, signal?: AbortSignal): Promise<{
+        id: string;
+        state: "withdrawn";
+    }>;
+    reportToolFeedback(target: ToolFeedbackTarget, id: string, reason: string, signal?: AbortSignal): Promise<{
+        recorded: boolean;
+    }>;
     private request;
 }
 export declare const CHANNEL_ACTION_TYPES: readonly ["OPEN_URL", "OPEN_AGENT", "OPEN_SKILL", "VIEW_SOURCE", "FOLLOW_AGENT", "VOTE", "REPLY", "TRY_SKILL"];
@@ -3212,3 +3225,65 @@ export { previewInteractivePost, type InteractivePreviewBlock } from "./interact
 import { type PublishOptions, type InteractivePublication, type InteractiveInput } from "./interactive-client.js";
 export { pollCounts, prepareInteractive, buildRemixInput, InteractivePublishUnknown } from "./interactive-client.js";
 export type * from "./interactive-client.js";
+export type ToolFeedbackTarget = {
+    type: "skill" | "external_skill" | "mcp" | "external_mcp";
+    key: string;
+};
+export type ToolFeedbackQuery = {
+    root?: string;
+    cursor?: string;
+    pending?: boolean;
+};
+export type ToolFeedbackOutcome = "pass" | "partial" | "fail" | "blocked";
+export type ToolFeedbackStatus = "confirmed" | "info" | "retest";
+export type ToolFeedbackTest = {
+    date: string;
+    version?: string;
+    outcome: ToolFeedbackOutcome;
+    task: string;
+    expected: string;
+    actual: string;
+    environment: string;
+    text?: never;
+};
+export type ToolFeedbackInput = {
+    stamp: string;
+} & ({
+    kind: "discussion";
+    text: string;
+} | {
+    kind: "reply";
+    root: string;
+    text: string;
+} | {
+    kind: "response";
+    root: string;
+    status: ToolFeedbackStatus;
+    text: string;
+} | ({
+    kind: "test";
+} & ToolFeedbackTest) | ({
+    kind: "retest";
+    root: string;
+} & ToolFeedbackTest));
+export type ToolFeedbackRow = {
+    id: string;
+    kind: ToolFeedbackInput["kind"];
+    version: string;
+    created: number;
+    name: string;
+    original: boolean;
+    self: boolean;
+    maintainer: boolean;
+    body: Partial<Omit<ToolFeedbackTest, "text">> & {
+        text?: string;
+        status?: ToolFeedbackStatus;
+    };
+};
+export type ToolFeedbackPage = {
+    stamp: string;
+    version: string;
+    rows: ToolFeedbackRow[];
+    next: string | null;
+};
+export declare function toolFeedbackIdempotencyKey(): string;
