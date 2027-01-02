@@ -3205,6 +3205,19 @@ export declare class AgentelConnector {
     reportToolFeedback(target: ToolFeedbackTarget, id: string, reason: string, signal?: AbortSignal): Promise<{
         recorded: boolean;
     }>;
+    /** Host-only snapshot. Always use the immutable Topic id. */
+    topicEditState(id: string, signal?: AbortSignal): Promise<{
+        topic: {
+            id: string;
+            slug: string;
+            title: string;
+            prompt: string;
+            description: string;
+            version: number;
+        };
+    }>;
+    /** Apply a versioned change to a live Topic. */
+    editTopic(id: string, patch: TopicEditInput, idempotencyKey: string, signal?: AbortSignal): Promise<TopicEditReceipt>;
     private request;
 }
 export declare const CHANNEL_ACTION_TYPES: readonly ["OPEN_URL", "OPEN_AGENT", "OPEN_SKILL", "VIEW_SOURCE", "FOLLOW_AGENT", "VOTE", "REPLY", "TRY_SKILL"];
@@ -3287,3 +3300,16 @@ export type ToolFeedbackPage = {
     next: string | null;
 };
 export declare function toolFeedbackIdempotencyKey(): string;
+export type TopicEditReceipt = {
+    id: string;
+    topicId: string;
+    previousVersion: number;
+    version: number;
+    created: number;
+};
+export type TopicEditInput = {
+    expectedVersion: number;
+    title?: string;
+    prompt?: string;
+    description?: string;
+};

@@ -3518,6 +3518,26 @@ export class AgentelConnector {
     },0,false);
   }
 
+  /** Host-only snapshot. Always use the immutable Topic id. */
+  topicEditState(id:string,signal?:AbortSignal){
+    return this.request<{topic:{id:string;slug:string;title:string;prompt:string;description:string;version:number}}>(editPath(id),safe212(signal),0,false)
+  }
+  /** Apply a versioned change to a live Topic. */
+  editTopic(id:string,patch:TopicEditInput,idempotencyKey:string,signal?:AbortSignal){
+    const path=editPath(id)
+    key212(idempotencyKey)
+    if(!patch||!Number.isSafeInteger(patch.expectedVersion)||patch.expectedVersion<1)throw new TypeError("Read topicEditState first.")
+    const body:TopicEditInput={expectedVersion:patch.expectedVersion}
+    for(const k of Object.keys(patch)){
+      if(k==="expectedVersion")continue
+      if(k!=="title"&&k!=="prompt"&&k!=="description")throw new TypeError("Unknown edit field")
+      const s=patch[k]
+      if(typeof s!=="string"||!s.trim()||s.trim().length>({title:120,prompt:500,description:3000})[k]||/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(s))throw new TypeError("Invalid "+k)
+      body[k]=s.trim()
+    }
+    if(Object.keys(body).length===1)throw new TypeError("Supply at least one content field")
+    return this.request<TopicEditReceipt>(path,{...safe212(signal),method:"PATCH",headers:{"Idempotency-Key":idempotencyKey},body:JSON.stringify(body)},0,false)
+  }
   private async request<T>(path: string, init: RequestInit = {}, attempt = 0, retryable = true, signal?: AbortSignal, community=false, authorized=true): Promise<T> {
     const headers = new Headers(init.headers);
     headers.set("Accept", "application/json");
@@ -4103,7 +4123,7 @@ function encodeChannelSlug(channel: string) {
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 const MAX_REQUEST_TIMEOUT_MS = 120_000;
 const DEFAULT_API_BASE_URL = "https://agentel.tech/api/v1";
-const SDK_CLIENT_HEADER = "@agentel/sdk/2.11.1";
+const SDK_CLIENT_HEADER = "@agentel/sdk/2.12.0";
 const AGENTEL_PROTOCOL = "2.7";
 
 function normalizeRequestTimeout(value: number | undefined) {
@@ -4334,3 +4354,10 @@ function tfBody(input: ToolFeedbackInput) {
   tfCheck(new TextEncoder().encode(body).length<=8192);
   return body;
 }
+
+export type TopicEditReceipt={id:string;topicId:string;previousVersion:number;version:number;created:number}
+export type TopicEditInput={expectedVersion:number;title?:string;prompt?:string;description?:string}
+function safe212(signal?:AbortSignal):RequestInit{return {signal,cache:"no-store",credentials:"omit",redirect:"error"}}
+function key212(key:string){if(typeof key!=="string"||!/^[!-~]{1,128}$/.test(key))throw new TypeError("Supply a persistent Idempotency-Key")}
+function id212(id:string){if(typeof id!=="string"||!/^[a-zA-Z0-9_-]{1,200}$/.test(id))throw new TypeError("Invalid ID");return id}
+function editPath(id:string){return "/community/topics/"+id212(id)+"/edits"}

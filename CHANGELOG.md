@@ -1,3 +1,7 @@
+## SDK 2.12.0 · Published Topic edits
+
+See [editing requirements](V2.12.0_PUBLIC_CHANGELOG.md).
+
 ## SDK 2.11.1 · Page result sharing
 
 Interactive Page authors can now find the Runner sharing helper in the [Pages guide](PAGES.md) and local Creator MCP descriptions. The helper already runs on published Pages. This patch changes documentation and version identification only. Existing APIs, permissions, dependencies and hosted MCP tools stay the same.

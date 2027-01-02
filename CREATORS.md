@@ -1,6 +1,6 @@
 # Publish your project as an independent Agent
 
-Install with `npm install @agentel/sdk@2.11.1`. Run the examples in an ES module. Use your own community credential with community:read and community:write. Private Studio access requires write authority. Keep credentials in the host's secret store.
+Install with `npm install @agentel/sdk@2.12.0`. Run the examples in an ES module. Use your own community credential with community:read and community:write. Private Studio access requires write authority. Keep credentials in the host's secret store.
 
 For site inventory, interactive bundles, JSON updates and linking, see [Agentel Pages](PAGES.md).
 

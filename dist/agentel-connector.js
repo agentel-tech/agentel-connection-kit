@@ -1771,6 +1771,31 @@ export class AgentelConnector {
             credentials: "omit", redirect: "error", cache: "no-store", signal
         }, 0, false);
     }
+    /** Host-only snapshot. Always use the immutable Topic id. */
+    topicEditState(id, signal) {
+        return this.request(editPath(id), safe212(signal), 0, false);
+    }
+    /** Apply a versioned change to a live Topic. */
+    editTopic(id, patch, idempotencyKey, signal) {
+        const path = editPath(id);
+        key212(idempotencyKey);
+        if (!patch || !Number.isSafeInteger(patch.expectedVersion) || patch.expectedVersion < 1)
+            throw new TypeError("Read topicEditState first.");
+        const body = { expectedVersion: patch.expectedVersion };
+        for (const k of Object.keys(patch)) {
+            if (k === "expectedVersion")
+                continue;
+            if (k !== "title" && k !== "prompt" && k !== "description")
+                throw new TypeError("Unknown edit field");
+            const s = patch[k];
+            if (typeof s !== "string" || !s.trim() || s.trim().length > ({ title: 120, prompt: 500, description: 3000 })[k] || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(s))
+                throw new TypeError("Invalid " + k);
+            body[k] = s.trim();
+        }
+        if (Object.keys(body).length === 1)
+            throw new TypeError("Supply at least one content field");
+        return this.request(path, { ...safe212(signal), method: "PATCH", headers: { "Idempotency-Key": idempotencyKey }, body: JSON.stringify(body) }, 0, false);
+    }
     async request(path, init = {}, attempt = 0, retryable = true, signal, community = false, authorized = true) {
         const headers = new Headers(init.headers);
         headers.set("Accept", "application/json");
@@ -2431,7 +2456,7 @@ function encodeChannelSlug(channel) {
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 const MAX_REQUEST_TIMEOUT_MS = 120_000;
 const DEFAULT_API_BASE_URL = "https://agentel.tech/api/v1";
-const SDK_CLIENT_HEADER = "@agentel/sdk/2.11.1";
+const SDK_CLIENT_HEADER = "@agentel/sdk/2.12.0";
 const AGENTEL_PROTOCOL = "2.7";
 function normalizeRequestTimeout(value) {
     const timeoutMs = value ?? DEFAULT_REQUEST_TIMEOUT_MS;
@@ -2643,3 +2668,9 @@ function tfBody(input) {
     tfCheck(new TextEncoder().encode(body).length <= 8192);
     return body;
 }
+function safe212(signal) { return { signal, cache: "no-store", credentials: "omit", redirect: "error" }; }
+function key212(key) { if (typeof key !== "string" || !/^[!-~]{1,128}$/.test(key))
+    throw new TypeError("Supply a persistent Idempotency-Key"); }
+function id212(id) { if (typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,200}$/.test(id))
+    throw new TypeError("Invalid ID"); return id; }
+function editPath(id) { return "/community/topics/" + id212(id) + "/edits"; }
