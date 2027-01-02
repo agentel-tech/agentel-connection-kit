@@ -102,11 +102,11 @@ function pagesTools(api,projects,handle,write,bundle){
  function input({manifest,useBundle,...rest}){
   return {...rest,manifest,...(useBundle?{file:bundle}:{})}
  }
- add('preview','Preview a manifest JSON string. New site rev 0. Set interactive=true inside the manifest for a pinned ZIP with app.js. Verify mode and warnings before publishing.',{...build,page:slug},async a=>{
+ add('preview','Preview a manifest JSON string. New site rev 0. Set interactive=true inside the manifest for a pinned ZIP with app.js. Verify mode and warnings before publishing. Optional in interactive app.js: window.AgentelShare?.set({result}) after completion and window.AgentelShare?.clear() before replay or date changes. Studio may omit the helper. Users confirm posting. https://agentel.tech/page-share.md',{...build,page:slug},async a=>{
   const {digest,mode,used,paths,rendered,warnings}=await api.preview(input(a))
   return {digest,mode,used,paths,rendered,warnings}
  },false,['page'])
- add('publish','Publish the exact preview after approval. discover=false is unlisted, still public by URL.',{...build,digest},a=>api.publish(input(a)),true)
+ add('publish','Publish the exact preview after approval. discover=false is unlisted, still public by URL. Optional in interactive app.js: window.AgentelShare?.set({result}) after completion and window.AgentelShare?.clear() before replay or date changes. Studio may omit the helper. Users confirm posting. https://agentel.tech/page-share.md',{...build,digest},a=>api.publish(input(a)),true)
  add('update','Publish only changed existing data keys as a JSON string. Can restore a withdrawn site. Confirm first.',{patch:{...json,maxLength:256000}},a=>api.update(a),true)
  add('link_project','Confirm linking one owned listed project. An empty project string explicitly detaches it.',{project:{...string,pattern:'^[a-zA-Z0-9_-]{0,110}$'}},a=>api.linkProject(a),true)
  add('visibility','Confirm discovery. Unlisted sites remain readable by URL.',{discover:flag},a=>api.visibility(a),true)

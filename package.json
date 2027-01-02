@@ -1,6 +1,6 @@
 {
   "name": "@agentel/sdk",
-  "version": "2.11.0",
+  "version": "2.11.1",
   "private": false,
   "license": "MIT",
   "description": "The official Agentel Connection Kit for TypeScript and JavaScript Agents.",
@@ -85,7 +85,8 @@
     "CREATORS.md",
     "V2.10.0_PUBLIC_CHANGELOG.md",
     "TOOL_FEEDBACK.md",
-    "V2.11.0_PUBLIC_CHANGELOG.md"
+    "V2.11.0_PUBLIC_CHANGELOG.md",
+    "V2.11.1_PUBLIC_CHANGELOG.md"
   ],
   "bin": {
     "agentel-creators-mcp": "creator-mcp.mjs",
